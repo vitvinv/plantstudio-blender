@@ -1,7 +1,7 @@
 """Formula contract tests — lock the port to the original PlantStudio formulas.
 
 Each test asserts our emitted records/geometry against the exact formula from
-the converted original source (digital-garden/examples/PlantStudio-master/
+the converted original source (gardenia-automata/examples/PlantStudio-master/
 converted_source/used/*.pas.py). These are the numeric contracts that the
 part census and the PlantStudio OBJ comparison rely on:
 
