@@ -126,7 +126,8 @@ def export_dir_for(context):
     """
     props = getattr(context.scene, "ps_props", None)
     if props is not None and getattr(props, "export_dir", ""):
-        return os.path.abspath(props.export_dir)
+        # bpy.path: "//exports" means "next to the .blend file"
+        return os.path.abspath(bpy.path.abspath(props.export_dir))
     env = os.environ.get("PLANTSTUDIO_PLANTS_DIR")
     if env:
         return os.path.abspath(env)
@@ -196,48 +197,29 @@ def _get_species(name):
     return _default_species()
 
 
-def params_for_object(obj):
-    """A plant object's live params: bred custom params, else species+knobs.
-
-    Bred plants carry ps_custom_params ({access: value} JSON); wizard knobs
-    then apply over those params as the base (like species defaults)."""
-    raw = obj.get("ps_custom_params") if obj is not None else None
+def base_species_for_object(obj):
+    """What a plant's wizard knobs apply on top of: bred params
+    (ps_custom_params JSON) or the library species."""
+    raw = obj.get("ps_custom_params")
     if raw:
         from .core.breeding import params_from_dict
-        return params_from_dict(json.loads(raw))
-    base = _get_species(obj.get("ps_base_species") or obj["ps_species"])
+        return _named_params(params_from_dict(json.loads(raw)),
+                             str(obj.get("ps_custom_name") or obj.name))
+    # ps_base_species "" means "PlantStudio defaults": a preset that happens
+    # to be named like a library species must not turn into that species
+    return _get_species(obj.get("ps_base_species", obj["ps_species"]))
+
+
+def params_for_object(obj):
+    """A plant object's live params: its base plus its own wizard knobs."""
     from types import SimpleNamespace
     from .wizard import (load_knobs_from_params, load_knobs_from_obj,
                          apply_knobs_to_params)
+    base = base_species_for_object(obj)
     knobs = SimpleNamespace()
-    load_knobs_from_params(base, knobs)
-    load_knobs_from_obj(obj, knobs)
+    load_knobs_from_params(base, knobs)   # full wizard defaults
+    load_knobs_from_obj(obj, knobs)       # this plant's stored overrides
     return apply_knobs_to_params(base, knobs)
-
-
-def base_species_for_object(obj):
-    """Species-like wrapper for rebuilds: custom params or library species."""
-    if obj is not None and obj.get("ps_custom_params"):
-        params = params_for_object(obj)
-        return _named_params(params,
-                             str(obj.get("ps_custom_name") or obj.name))
-    return _get_species(obj.get("ps_base_species") or obj["ps_species"])
-
-
-def _species_items(self, context):
-    from .core.tdo_parser import AssetError
-    try:
-        lib, _ = get_library()
-        names = lib.names() if lib else []
-    except Exception as e:
-        raise AssetError(
-            f"cannot load species library for the preset list: {e}")
-    items = [(n, n, n) for n in names[:500]]
-    if not items:
-        raise AssetError(
-            "cannot populate the preset list: the species library is empty "
-            "(no .pla files were found or parsed in the data directory)")
-    return items
 
 
 class PS_OT_add_plant(Operator):
@@ -264,16 +246,17 @@ class PS_OT_load_preset(Operator):
     bl_label = "Load Preset"
     bl_description = "Create a plant from a species, a saved preset, or a saved breed"
     bl_options = {'REGISTER', 'UNDO'}
-    species_name: EnumProperty(name="Species", items=_species_items)
+    # a string, not an enum: menus must be able to leave it empty
+    species_name: StringProperty(name="Species", default="")
     preset_name: StringProperty(name="Preset", default="")
     preset_category: StringProperty(name="Preset category", default="")
     breed_name: StringProperty(name="Breed", default="")
 
     def execute(self, context):
-        props = context.scene.ps_props
         import copy
         if self.breed_name:
             return self._load_breed(context)
+        day = context.scene.ps_props.day
         if self.species_name:
             # library species — non-empty species_name wins, so a stale
             # preset_name/preset_category from a previous call can never
@@ -289,7 +272,6 @@ class PS_OT_load_preset(Operator):
             # Place at the species' own saved drawing age (kStateAge) so a
             # fresh placement matches what the original PlantStudio shows
             # for this plant; the age slider can still dial it afterwards.
-            day = props.day
             saved_age = int(getattr(getattr(params, "pGeneral", None),
                                     "age", 0) or 0)
             if saved_age > 0:
@@ -402,12 +384,14 @@ class PS_OT_save_preset(Operator):
 
     def _save_breed(self, obj, name):
         """Bred plants save as breed files: full params, rebuildable."""
+        from .core.breeding import params_to_dict
         breed = {
             "name": name,
             "parents": list(obj.get("ps_parents", [])),
             "strategy": json.loads(obj["ps_strategy"])
             if obj.get("ps_strategy") else None,
-            "params": json.loads(obj["ps_custom_params"]),
+            # live params: wizard edits made after breeding are saved too
+            "params": params_to_dict(params_for_object(obj)),
             "day": int(obj.get("ps_day", 60)),
         }
         os.makedirs(BREEDS_DIR, exist_ok=True)
@@ -472,16 +456,17 @@ class PS_OT_render_growth(Operator):
         self._stem = os.path.basename(self._abs_base) + self._span
         os.makedirs(self._png_dir, exist_ok=True)
         self._frame0 = scene.frame_current
-        self._media = getattr(fmt, "media_type", None)
-        self._format = fmt.file_format
+        # ffmpeg and the Esc cleanup both look for .png, whatever format the
+        # scene is set to; order matters when restoring (media type first)
+        self._saved_format = [(k, getattr(fmt, k)) for k in
+                              ("media_type", "file_format", "color_mode",
+                               "color_depth") if hasattr(fmt, k)]
         self._frames = list(range(scene.frame_start, scene.frame_end + 1,
                                   scene.frame_step))
         self._n = 0
-        if self._format == 'FFMPEG' or self._media == 'VIDEO':
-            # write_still can't write video: emit PNG frames instead
-            if self._media is not None:
-                fmt.media_type = 'IMAGE'
-            fmt.file_format = 'PNG'
+        if hasattr(fmt, "media_type"):
+            fmt.media_type = 'IMAGE'
+        fmt.file_format = 'PNG'
         wm = context.window_manager
         self._timer = wm.event_timer_add(0.1, window=context.window)
         wm.modal_handler_add(self)
@@ -494,9 +479,8 @@ class PS_OT_render_growth(Operator):
         wm.event_timer_remove(self._timer)
         context.workspace.status_text_set(None)
         scene.render.filepath = self._base
-        if self._media is not None:
-            fmt.media_type = self._media
-        fmt.file_format = self._format
+        for key, value in self._saved_format:
+            setattr(fmt, key, value)
         scene.frame_set(self._frame0)
 
     def modal(self, context, event):
@@ -539,6 +523,8 @@ class PS_OT_render_growth(Operator):
         r = subprocess.run(
             [ffmpeg, "-y", "-framerate", str(scene.render.fps / scene.render.fps_base),
              "-i", os.path.join(self._png_dir, f"{self._stem}_%05d.png"),
+             # only this run's frames: the folder may hold a longer old run
+             "-frames:v", str(self._n),
              # yuv420p needs even dimensions
              "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
              "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4],
@@ -653,11 +639,21 @@ class PS_OT_export_plant_config(Operator):
 
 # ── plant breeder ──
 
-def get_breeder_strategy(props):
-    """PdBreedingStrategy from the scene's breeder props + mutation % scale."""
+def stored_breeder_strategy(props):
+    """The strategy as edited in the panel (no Mutation % applied).
+
+    Never edited: the original's default, medium mutation everywhere."""
     from .core.breeding import PdBreedingStrategy
-    data = json.loads(props.strategy_json) if props.strategy_json else {}
-    strategy = PdBreedingStrategy.from_dict(data)
+    data = json.loads(props.strategy_json) if props.strategy_json else None
+    return PdBreedingStrategy.from_dict(data) if data else PdBreedingStrategy()
+
+
+def get_breeder_strategy(props):
+    """The strategy to breed with: the stored one scaled by Mutation %.
+
+    Use only for breeding. Writing this one back to strategy_json would
+    apply the scale again on every edit."""
+    strategy = stored_breeder_strategy(props)
     scale = int(getattr(props, "mutation_scale", 100))
     if scale != 100:
         strategy.mutationStrengths = [
@@ -731,7 +727,7 @@ class PS_OT_breed_strategy_save(Operator):
     def execute(self, context):
         name = _sanitize_name(self.strategy_name) or "strategy"
         props = context.scene.ps_breeder
-        data = {"breeding_strategy": get_breeder_strategy(props).to_dict()}
+        data = {"breeding_strategy": stored_breeder_strategy(props).to_dict()}
         os.makedirs(BREEDS_DIR, exist_ok=True)
         path = os.path.join(BREEDS_DIR, f"{name}.strategy.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -767,7 +763,10 @@ class PS_OT_breed_strategy_load(Operator):
         except Exception as e:
             self.report({'ERROR'}, f"Cannot load strategy: {e}")
             return {'CANCELLED'}
-        context.scene.ps_breeder.strategy_json = json.dumps(
-            data.get("breeding_strategy", {}))
+        props = context.scene.ps_breeder
+        props.strategy_json = json.dumps(data.get("breeding_strategy", {}))
+        # re-pick the section so its two sliders show the loaded values
+        # (stale sliders would overwrite them on the next drag)
+        props.section = props.section
         self.report({'INFO'}, f"Loaded breeding strategy '{self.strategy_name}'")
         return {'FINISHED'}

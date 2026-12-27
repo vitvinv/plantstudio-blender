@@ -20,9 +20,6 @@ class MeshBuffer:
         # to the headless audit without affecting exported mesh data.
         self.pipe_records = []
         self.triangle_set_records = []
-        # Semantic records identify plant parts independently of mesh topology.
-        # They are diagnostic only and do not affect exported geometry.
-        self.semantic_records = []
         self._index = {}
 
     def clear(self):
@@ -33,9 +30,6 @@ class MeshBuffer:
         self.current_part_id = None
         self.pipe_records = []
         self.triangle_set_records = []
-        # Semantic records identify plant parts independently of mesh topology.
-        # They are diagnostic only and do not affect exported geometry.
-        self.semantic_records = []
         self._index = {}
 
     def add_point(self, x, y, z):
@@ -49,18 +43,18 @@ class MeshBuffer:
         return idx
 
     def add_triangle(self, p0, p1, p2, color):
-        i0 = self.add_point(p0[0], p0[1], p0[2])
-        i1 = self.add_point(p1[0], p1[1], p1[2])
-        i2 = self.add_point(p2[0], p2[1], p2[2])
+        self.add_face(self.add_point(*p0), self.add_point(*p1),
+                      self.add_point(*p2), tuple(color))
+
+    def add_face(self, i0, i1, i2, color):
+        """Add a triangle by vertex index; welded-away (zero-area) ones are
+        dropped. Index each point once and call this in hot loops: add_point
+        is the expensive part of drawing."""
         if i0 == i1 or i1 == i2 or i0 == i2:
             return
         self.faces.append([i0, i1, i2])
-        self.face_colors.append(tuple(color))
+        self.face_colors.append(color)
         self.face_part_ids.append(self.current_part_id)
-
-    def add_quad(self, p0, p1, p2, p3, color):
-        self.add_triangle(p0, p1, p2, color)
-        self.add_triangle(p0, p2, p3, color)
 
     @staticmethod
     def _perpendicular_basis(dx, dy, dz):
@@ -143,9 +137,13 @@ class MeshBuffer:
             basis_end = self._perpendicular_basis(dx, dy, dz)
         ring_start = self._ring(center_start, radius_start, n, basis_start)
         ring_end = self._ring(center_end, radius_end, n, basis_end)
+        color = tuple(color)
+        start = [self.add_point(*p) for p in ring_start]
+        end = [self.add_point(*p) for p in ring_end]
         for i in range(n):
             j = (i + 1) % n
-            self.add_quad(ring_start[i], ring_start[j], ring_end[j], ring_end[i], color)
+            self.add_face(start[i], start[j], end[j], color)
+            self.add_face(start[i], end[j], end[i], color)
         # end caps (only on open tips; interior joint rings are welded/shared)
         if cap_start and radius_start > 0.001:
             cx, cy, cz = center_start

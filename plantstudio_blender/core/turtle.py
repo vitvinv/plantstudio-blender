@@ -143,7 +143,7 @@ class MeshTurtle:
             self.mesh_buffer.add_triangle(pts[0], pts[i], pts[i + 1], color)
 
     def drawTriangleSet(self, tdo_points, triangles, scale, color, part_id=None,
-                         part_key=None, lifecycle_stage=None, semantic_id=None):
+                         part_key=None, lifecycle_stage=None):
         """Draw a TDO mesh (points + 1-based triangle indices) transformed.
 
         Points are in mm × scale; the matrix position is in meters
@@ -156,7 +156,6 @@ class MeshTurtle:
             "part_id": part_id,
             "part_key": part_key,
             "lifecycle_stage": lifecycle_stage,
-            "semantic_id": semantic_id,
             "points": len(tdo_points),
             "triangles": len(triangles),
             "origin": (float(pos.x), float(pos.y), float(pos.z)),
@@ -173,11 +172,15 @@ class MeshTurtle:
             cy += tp.y
             cz += tp.z
         n = max(1, len(transformed))
-        prev_part_id = self.mesh_buffer.current_part_id
-        self.mesh_buffer.current_part_id = part_id
+        buffer = self.mesh_buffer
+        prev_part_id = buffer.current_part_id
+        buffer.current_part_id = part_id
+        color = tuple(color)
+        # only points a triangle uses: unused ones would be loose vertices
+        index = {i: buffer.add_point(*transformed[i - 1])
+                 for i in dict.fromkeys(i for tri in triangles for i in tri)}
         for (i, j, k) in triangles:
-            self.mesh_buffer.add_triangle(transformed[i - 1], transformed[j - 1],
-                                          transformed[k - 1], color)
-        self.mesh_buffer.current_part_id = prev_part_id
+            buffer.add_face(index[i], index[j], index[k], color)
+        buffer.current_part_id = prev_part_id
         self.mesh_buffer.triangle_set_records[-1]["centroid"] = \
             (cx / n, cy / n, cz / n)

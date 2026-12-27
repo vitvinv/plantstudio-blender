@@ -57,6 +57,11 @@ Age is the plant's own property. Hover **Age (days)** or **Growth (%)** and pres
 
 - Frames go to `<Output path><start>-<end>_PNG/`, then `ffmpeg` (must be on `PATH`) encodes `<Output path><start>-<end>.mp4`. Without ffmpeg you keep the PNGs.
 - **Esc** cancels and offers to delete the frames rendered so far.
+- Command-line renders (`blender -b -a`) also leave plants frozen, so render from the panel.
+
+### Materials
+
+Each plant part (leaf, petiole, petals...) has its own material slot. Edit the material or assign your own: it stays when the plant regrows.
 
 ## Where your files go
 
@@ -76,6 +81,12 @@ The simulation core (`plantstudio_blender/core/`) has no Blender dependency. It 
 
 ```bash
 python -m pytest plantstudio_blender/tests/ -q
+```
+
+The tests run without Blender. To check the add-on inside Blender itself (your saved presets are not touched):
+
+```bash
+blender -b --factory-startup --python-exit-code 1 --python scripts/blender_smoke.py
 ```
 
 <details>

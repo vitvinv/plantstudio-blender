@@ -113,32 +113,22 @@ def rebuild_plant_at_day(obj):
     # back if dragging knobs feels slow.
     if not _is_plant(obj):
         return None
-    from types import SimpleNamespace
-    from .operators import base_species_for_object, get_library
+    from .operators import params_for_object, get_library
     from .core.factory import create_plant
     from .scene_bridge import rebuild_plant_mesh
-    from .wizard import (load_knobs_from_params, load_knobs_from_obj,
-                         apply_knobs_to_params)
 
     try:
-        lib, tdo_lib = get_library()
-        # bred plants rebuild from their stored ps_custom_params; anything
-        # else falls back to the library species (or default params)
-        base = base_species_for_object(obj)
+        _, tdo_lib = get_library()
         seed = int(obj["ps_seed"])
         day = max(0, int(obj.get("ps_day", 0)))
-        maturity = int(obj.get("ps_maturity", 0) or 0)
-        knobs = SimpleNamespace()
-        load_knobs_from_params(base, knobs)   # full wizard defaults
-        load_knobs_from_obj(obj, knobs)       # this plant's stored overrides
-        params = apply_knobs_to_params(base, knobs)
-        plant = create_plant(params, seed=seed, tdo_library=tdo_lib)
+        plant = create_plant(params_for_object(obj), seed=seed,
+                             tdo_library=tdo_lib)
         plant.growTo(day)
+        rebuild_plant_mesh(obj, plant)
     except Exception:
         _poison.add(obj.name)
         raise
     from .core.growth import PCT_PROP, pct_for_days
-    rebuild_plant_mesh(obj, plant)
     obj["ps_day"] = plant.age
     # maturity from the simulated plant (also upgrades pre-ps_pct objects)
     obj["ps_maturity"] = int(getattr(plant.pGeneral, "ageAtMaturity", 100) or 100)
@@ -149,6 +139,15 @@ def rebuild_plant_at_day(obj):
     return obj
 
 
+def _report_failed(obj):
+    """Say why a plant stopped rebuilding (once: it is skipped afterwards)."""
+    import traceback
+    _poison.add(obj.name)
+    print(f"PlantStudio: '{obj.name}' cannot be rebuilt and is frozen until "
+          f"its settings change:")
+    traceback.print_exc()
+
+
 def refresh_stale_plants():
     """Rebuild every plant whose age, growth-%, or knobs were edited."""
     for obj in _plants():
@@ -157,7 +156,7 @@ def refresh_stale_plants():
         try:
             reconcile_growth(obj)
         except Exception:
-            pass  # already poisoned; frame-change path will retry/report
+            _report_failed(obj)
 
 
 @_persistent
@@ -188,4 +187,4 @@ def _frame_change_rebuild(scene=None, depsgraph=None):
         try:
             reconcile_growth(obj)
         except Exception:
-            pass  # already poisoned; timer/depsgraph paths will report it
+            _report_failed(obj)

@@ -109,9 +109,6 @@ def _tdo_name_items(self, context):
         names = set(tdo_lib.names()) if tdo_lib else set()
         if lib is not None:
             names |= set(lib.embedded_tdo_names())
-        # 'Default tdo' (embedded in a few .pla files) is byte-identical to
-        # 'Default 3D object' — hide the alias so the picker lists it once.
-        names.discard("Default tdo")
         names = sorted(names)
     except Exception:
         names = []
@@ -435,7 +432,7 @@ def load_knobs_from_params(species, knobs):
             val = _get_param_by_path(params, path)
             name = _tdo_name_of(val)
             # Species .pla files embed their own TDOs whose names may not be
-            # library items (e.g. "Default tdo", "Trial") — assigning such a
+            # library items (e.g. "Trial") — assigning such a
             # value to the shape enum raises. Fall back to the library default
             # so loading any species into the wizard never crashes.
             if name not in _tdo_enum_names():

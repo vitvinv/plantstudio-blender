@@ -21,7 +21,7 @@ from bpy.props import (StringProperty, IntProperty, PointerProperty,
                        BoolProperty, EnumProperty)
 
 from .operators import (get_library, USER_PRESETS_DIR, BREEDS_DIR,
-                        get_breeder_strategy)
+                        stored_breeder_strategy)
 
 # last object name whose knobs were loaded into the wizard, so switching
 # selection reloads knobs exactly once per switch
@@ -179,7 +179,7 @@ def _breeder_section_items(_self, _context):
 def _breeder_section_changed(self, context):
     """Load the picked section's values into the two sliders."""
     try:
-        strategy = get_breeder_strategy(self)
+        strategy = stored_breeder_strategy(self)
         index = int(self.section)
         self.section_mutation = int(strategy.mutationStrengths[index])
         self.section_weight = int(strategy.firstPlantWeights[index])
@@ -190,7 +190,7 @@ def _breeder_section_changed(self, context):
 def _breeder_value_changed(self, context):
     """Write the slider values back into the stored strategy."""
     try:
-        strategy = get_breeder_strategy(self)
+        strategy = stored_breeder_strategy(self)
         index = int(self.section)
         strategy.mutationStrengths[index] = int(self.section_mutation)
         strategy.firstPlantWeights[index] = int(self.section_weight)

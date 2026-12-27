@@ -3,16 +3,15 @@
 Uses only stable bpy APIs available in Blender 4.2 LTS and 5.x LTS.
 """
 
-import os
+import json
+
 import bpy
-import bmesh
-import mathutils
 
 from .core.factory import create_plant
 from .core.growth import PCT_PROP, pct_for_days
 from .core.mesh_buffer import MeshBuffer
 from .core.turtle import MeshTurtle
-from .core.draw import draw_plant
+from .core.draw import draw_plant, PART_NAMES
 
 COLLECTION_NAME = "PlantStudio Plants"
 
@@ -64,17 +63,68 @@ def color_to_rgba(color, alpha=1.0):
     return (r, g, b, alpha)
 
 
+def _base_color(mat):
+    """The Principled BSDF Base Color socket of a material, or None."""
+    if mat is None or mat.node_tree is None:
+        return None
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    return bsdf.inputs["Base Color"] if bsdf is not None else None
+
+
 def make_material(name, color):
-    """Create a Blender material from a PlantStudio color (if not existing)."""
-    if name in bpy.data.materials:
-        return bpy.data.materials[name]
+    """Create a Blender material from a PlantStudio color."""
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    if bsdf is not None:
-        bsdf.inputs["Base Color"].default_value = color_to_rgba(color)
-        bsdf.inputs["Roughness"].default_value = 0.6
+    socket = _base_color(mat)
+    if socket is not None:
+        socket.default_value = color_to_rgba(color)
+        socket.node.inputs["Roughness"].default_value = 0.6
     return mat
+
+
+def _sync_materials(obj, mesh, part_ids, colors):
+    """One material slot per plant part ("leaf", "petiole", ...).
+
+    obj["ps_slots"] maps part -> [slot index, plant color]. A slot is made
+    once and then belongs to the user: whatever material they assign or edit
+    survives rebuilds. When the plant's own color for a part changes (unripe
+    fruit knob), it reaches the material only while that still has the old
+    color, i.e. nobody restyled it.
+    shortcut: slots are tracked by index, so deleting or reordering slots in
+    Blender's material list shifts the parts after it.
+    """
+    stored = obj.get("ps_slots")
+    slots = json.loads(stored) if stored else {}
+    legacy = {}
+    if not slots:  # made by 0.7 and older: one slot per color, "<name>_mat_R_G_B"
+        for i, mat in enumerate(mesh.materials):
+            if mat is not None and "_mat_" in mat.name:
+                legacy[mat.name.rsplit("_mat_", 1)[1].split(".")[0]] = i
+    part_colors = dict(zip(part_ids, colors))  # a part has a single color
+    for part_id, color in part_colors.items():
+        part = PART_NAMES.get(part_id, "plant")
+        color = [int(c) for c in color[:3]]
+        index, old_color = slots.get(part, (None, None))
+        if index is None:
+            index = legacy.get("_".join(map(str, color)))
+        if index is None or index >= len(mesh.materials):
+            mesh.materials.append(make_material(f"{obj.name} {part}", color))
+            index = len(mesh.materials) - 1
+        elif old_color is not None and old_color != color:
+            socket = _base_color(mesh.materials[index])
+            if socket is not None and all(
+                    abs(a - b) < 1e-4 for a, b in
+                    zip(socket.default_value, color_to_rgba(old_color))):
+                socket.default_value = color_to_rgba(color)
+        slots[part] = [index, color]
+    if slots:
+        obj["ps_slots"] = json.dumps(slots)
+    # an empty write into foreach_set corrupts mesh memory (crash on undo)
+    if part_ids and len(mesh.polygons) == len(part_ids):
+        slot_of = {pid: slots[PART_NAMES.get(pid, "plant")][0]
+                   for pid in part_colors}
+        mesh.polygons.foreach_set("material_index",
+                                  [slot_of[pid] for pid in part_ids])
 
 
 def orient_vertices(vertices):
@@ -86,39 +136,33 @@ def orient_vertices(vertices):
     return [(-z, y, x) for (x, y, z) in vertices]
 
 
-def build_mesh_object(plant, name):
-    """Build a bpy mesh object from a grown plant."""
+def _draw_to_buffer(plant):
     buffer = MeshBuffer()
     turtle = MeshTurtle(buffer)
     turtle.setScale_pixelsPerMm(0.001)  # mm -> meters
     draw_plant(plant, turtle)
-    data = buffer.to_mesh_data()
-    data["vertices"] = orient_vertices(data["vertices"])
+    return buffer
 
-    mesh = bpy.data.meshes.new(name)
+
+def _fill_mesh(obj, mesh, buffer):
+    """Write drawn geometry and materials into an empty mesh."""
     # guard: from_pydata with zero polygons leaves the mesh in a state that
     # Blender's undo cannot serialize — crash on the next Ctrl+Z (age-0
     # plants legitimately draw nothing)
-    if data["faces"]:
-        mesh.from_pydata(data["vertices"], [], data["faces"])
-        mesh.update()
-    else:
-        mesh.update()
+    if buffer.faces:
+        mesh.from_pydata(orient_vertices(buffer.vertices), [], buffer.faces)
+    mesh.update()
+    _sync_materials(obj, mesh, buffer.face_part_ids, buffer.face_colors)
+
+
+def build_mesh_object(plant, name):
+    """Build a bpy mesh object from a grown plant."""
+    buffer = _draw_to_buffer(plant)
+    mesh = bpy.data.meshes.new(name)
+    if not buffer.faces:
         mesh.use_fake_user = True
-
-    # materials: one per unique color (slots must exist before foreach_set)
-    color_to_mat = {}
-    indices = []
-    for color in data["face_colors"]:
-        mat_name = f"{name}_mat_{color[0]}_{color[1]}_{color[2]}"
-        if mat_name not in color_to_mat:
-            mat = make_material(mat_name, color)
-            mesh.materials.append(mat)
-            color_to_mat[mat_name] = len(mesh.materials) - 1
-        indices.append(color_to_mat[mat_name])
-    mesh.polygons.foreach_set("material_index", indices)
-
     obj = bpy.data.objects.new(name, mesh)
+    _fill_mesh(obj, mesh, buffer)
     return obj
 
 
@@ -188,7 +232,7 @@ def _purge_pending_meshes():
     return None  # unregister; the next rebuild re-registers
 
 
-def rebuild_plant_mesh(obj, plant, fast=False):
+def rebuild_plant_mesh(obj, plant):
     """
     Rebuild the mesh of an existing plant object in place (no new object).
 
@@ -200,63 +244,20 @@ def rebuild_plant_mesh(obj, plant, fast=False):
     in graph_id_tag_update; a fresh-datablock swap was the crash in
     both render crash reports). A geometry-only rewrite is what the
     render loop re-evaluates safely, and it leaves no orphans behind.
-
-    fast=True: lower-detail draw (fewer stem divisions) for realtime preview.
     """
-    buffer = MeshBuffer()
-    turtle = MeshTurtle(buffer)
-    turtle.setScale_pixelsPerMm(0.001)  # mm -> meters
-    if fast:
-        # realtime preview: 1 division per stem, low pipe faces
-        try:
-            plant.pGeneral.lineDivisions = 1
-        except AttributeError:
-            pass
-    draw_plant(plant, turtle)
-    data = buffer.to_mesh_data()
-    data["vertices"] = orient_vertices(data["vertices"])
-
     # draw BEFORE clearing: a rebuild that raises mid-draw must leave the
     # previous (correct) mesh, not an empty (vanished) plant
-    name = obj.name
+    buffer = _draw_to_buffer(plant)
     mesh = obj.data
     fresh = mesh is None or mesh.users != 1  # shared/missing data: swap path
     if fresh:
-        mesh = bpy.data.meshes.new(name + "_tmp")
+        shared = mesh
+        mesh = bpy.data.meshes.new(obj.name + "_tmp")
+        for mat in (shared.materials if shared is not None else ()):
+            mesh.materials.append(mat)  # ps_slots indexes these
     else:
         mesh.clear_geometry()
-
-    if data["faces"]:
-        mesh.from_pydata(data["vertices"], [], data["faces"])
-        mesh.update()
-    else:
-        mesh.update()
-        if not fresh:
-            mesh.use_fake_user = False  # owned mesh: keep purgeable
-
-    # material slots: sync incrementally (assign/pop only on change) —
-    # per-frame clear+append churns depsgraph updates during renders
-    color_to_slot = {}
-    indices = []
-    desired = []
-    for color in data["face_colors"]:
-        mat_name = f"{name}_mat_{color[0]}_{color[1]}_{color[2]}"
-        if mat_name not in color_to_slot:
-            mat = make_material(mat_name, color)
-            color_to_slot[mat_name] = len(desired)
-            desired.append(mat)
-        indices.append(color_to_slot[mat_name])
-    while len(mesh.materials) > len(desired):
-        mesh.materials.pop()
-    for i, mat in enumerate(desired):
-        if i >= len(mesh.materials):
-            mesh.materials.append(mat)
-        elif mesh.materials[i] != mat:
-            mesh.materials[i] = mat
-    # empty write into foreach_set corrupts mesh memory (crash on undo) —
-    # polygons count is the truth (face indices may have welded to zero)
-    if indices and len(mesh.polygons) == len(indices):
-        mesh.polygons.foreach_set("material_index", indices)
+    _fill_mesh(obj, mesh, buffer)
 
     if fresh:  # fallback swap path (object shared/lost its mesh)
         old = obj.data
