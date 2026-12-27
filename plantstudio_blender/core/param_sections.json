@@ -1,0 +1,642 @@
+[
+ {
+  "name": "General parameters",
+  "groups": [
+   {
+    "name": "Drawing",
+    "params": {
+     "kGeneralLineDivisions": "The number of segments to divide each line on the plant (internodes, inflorescence segments, leaf petioles) in order to make the line look curved. Three segments makes a fairly smooth-looking curve.",
+     "kGeneralRandomSway": "An index of the amount of random 3D variation to use in all drawing angles for the plant. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Growth",
+    "params": {
+     "kGeneralAgeAtMaturity": "Age when the plant is fully mature.",
+     "kGeneralGrowthSCurve": "Fraction of maximum plant biomass (Y) for a given plant age (X). Plants tend to grow in an s-curve fashion, so simulated plant growth follows this curve.",
+     "kGeneralAgeAtWhichFloweringStarts": "Age when flowering starts.",
+     "kGeneralFractionReproductiveAllocationAtMaturity": "Fraction of total plant biomass at maturity in reproductive structures.",
+     "kGeneralMaleFlowersAreSeparate": "If 'yes', this plant has both primary flowers (bearing fruit, either female or hermaphroditic) and secondary flowers (not bearing fruit, male). If 'no', the primary flowers are 'perfect' (hermaphroditic), and there are no secondary flowers. In cucumber and corn, for example, the fruits form out of the female flowers, and the male flowers are very small.",
+     "kGeneralIsDicot": "If 'yes', this plant belongs to a subclass of angiosperms called dicots which have two seedling leaves (cotyledons). If 'no, this plant is a monocot. Monocots (mostly grasses and grains) have one seedling leaf. In this model the impact of this choice is only the number of seedling leaves drawn, but in reality there are many differences between monocots and dicots.",
+     "kGeneralNumApicalInflors": "The number of inflorescences on this plant at the end (apex) of branches. This number of inflorescences develops from the plant's apical meristems no matter the reproductive allocation.",
+     "kGeneralNumAxillaryInflors": "The number of inflorescences on this plant found in the leaf axils of the plant's stems. This number of inflorescences develops from the plant's axillary meristems no matter the reproductive allocation.",
+     "kGeneralPhyllotacticRotationAngle": "The rotation angle between successive leaves on the plant stem. In most plants this angle is either 137 degrees or 180 degrees. 360 is a full turn."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Meristems (buds)",
+  "groups": [
+   {
+    "name": "Branching",
+    "params": {
+     "kMeristemAndLeafArrangement": "If 'alternate', creation of leaves and axillary (side) meristems on any stem is alternate (one to the left, one to the right, etc). If 'opposite', leaves and axillary meristems are opposite (in pairs). Whorled leaves/meristems (more than two) are not simulated here.",
+     "kMeristemBranchingIndex": "The probability (as a percent) that any axillary (side) meristem (bud) will create a new vegetative branch on any day *if* it is far enough away from the apical (terminal) meristem to be outside the range of apical dominance. In percent.",
+     "kMeristemBranchingDistance": "The distance (number of stem internodes) an axillary (side) meristem (bud) must be from the apical (terminal) meristem before it can consider creating a side branch. In real plants a more subtle hormone gradient prevents the development of axillary buds.",
+     "kMeristemSecondaryBranchingIsAllowed": "If 'yes', secondary (and tertiary, etc) branching is allowed, which means that branches can have branches in turn. If 'no', only the primary stem (main stalk) can have branches.",
+     "kMeristemBranchingIsSympodial": "If 'yes', each apical meristem creates only one internode, and an axillary meristem on that internode develops to create the next 'main' stem. Tomato plants grow this way. If 'no', growth is monopodial: each apical meristem creates a series of internodes.",
+     "kMeristemBranchingAngle": "The angle between the stem the meristem comes from and the new branch it creates. The higher this angle, the more broad the plant will be (if there is branching). 256 is a full turn.",
+     "kMeristemDeterminateProbability": "When a determinate plant enters the reproductive phase all meristems are dedicated to reproduction, so this probability is 1.0. In an indeterminate plant some meristems continue to produce vegetative parts, and this probability is between zero and one."
+    }
+   },
+   {
+    "name": "Drawing",
+    "params": {
+     "kAxillaryBudObject3D": "The 3D object used to draw sections of meristems. Meristems are always drawn with five 'section' 3D objects spun around to create an enclosed three-dimensional structure.",
+     "kAxillaryBudScale": "The drawing scale of the meristem section 3D object when the meristem is fully grown. On most plants you will not want to see meristems, so you will set this parameter to zero. In percent.",
+     "kAxillaryBudObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kAxillaryBudObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kAxillaryBudObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kAxillaryBudFaceColor": "The front face (facing in) color for meristem sections.",
+     "kAxillaryBudBackfaceColor": "The back face (facing out) color for meristems sections."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Internodes (stems)",
+  "groups": [
+   {
+    "name": "Drawing",
+    "params": {
+     "kInternodeFaceColor": "The color of internodes.",
+     "kInternodeFirstInternodeCurvingIndex": "An index of how much the first internode curves. This determines how upright or bent over the plant is. In percent.",
+     "kInternodeCurvingIndex": "An index of how much stems curve around as they grow. A corn plant would have a curving index close to zero; a cucumber plant would have a larger curving index. In percent."
+    }
+   },
+   {
+    "name": "Size",
+    "params": {
+     "kInternodeLengthAtOptimalFinalBiomassAndExpansion_mm": "The length of an internode when the internode has the optimal internode biomass and when it has expanded to its full size from water uptake. In mm.",
+     "kInternodeWidthAtOptimalFinalBiomassAndExpansion_mm": "The width of an internode of this plant when the internode has the optimal internode biomass and when it has expanded to its full size from water uptake. In mm."
+    }
+   },
+   {
+    "name": "Creation and growth",
+    "params": {
+     "kInternodeOptimalFinalBiomass": "The biomass (dry weight) of a complete or best internode, expressed as a percentage of final plant dry weight. In percent.",
+     "kInternodeMinDaysToCreateInternode": "The shortest number of days in which a vegetative meristem can create an internode, no matter how much biomass is available. This simulates physical limitations on the rate of growth. In days.",
+     "kInternodeMaxDaysToCreateInternodeIfOverMinFraction": "Days a vegetative meristem will accumulate biomass towards creation of an internode before it gives up and creates the internode. This simulates the plant's concentration of resources on newer meristems. In days.",
+     "kInternodeMinFractionOfOptimalInitialBiomassToCreateInternode_frn": "The smallest fraction of the optimal (best) amount of internode biomass that must be accumulated before a vegetative meristem can create an internode.",
+     "kInternodeCanRecoverFromStuntingDuringCreation": "If 'yes', the internode attempts to grow after it has been created to achieve the optimal biomass for an internode. If 'no', internodes can never grow in biomass after they are created (though they can expand through water uptake)."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kInternodeMinDaysToAccumulateBiomass": "The shortest number of days in which an internode can grow to the optimal internode biomass, no matter how much biomass is available. This simulates physical limitations on the rate of growth. In days.",
+     "kInternodeMaxDaysToAccumulateBiomass": "Days an internode will accumulate biomass towards the optimal internode biomass before it gives up and stops growing. This simulates the plant's concentration of resources on newer plant parts. In days."
+    }
+   },
+   {
+    "name": "Bolting",
+    "params": {
+     "kInternodeLengthMultiplierDueToBolting": "How much longer internodes become because of bolting. This occurs mainly in plants that flower in the second year such as carrots and cabbages.",
+     "kInternodeBoltingMinDaysToBolt": "Days it takes an internode to reach its full bolted length once bolting has begun. In days."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Leaves",
+  "groups": [
+   {
+    "name": "Drawing leaf",
+    "params": {
+     "kLeafObject3D": "The 3D object used to draw leaves.",
+     "kLeafScaleAtOptimalBiomass": "The drawing scale of the leaf 3D object when the leaf is fully grown. In percent.",
+     "kLeafObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. For leaves, this will normally be either 90 degrees or -90 degrees. Normally you will leave this at 90 or -90, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kLeafObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kLeafObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kLeafFaceColor": "The front face (facing up) color for leaves.",
+     "kLeafBackfaceColor": "The back face (facing down) color for leaves."
+    }
+   },
+   {
+    "name": "Compound leaves",
+    "params": {
+     "kLeafCompoundNumLeaflets": "The number of leaflets per leaf. If this parameter is set to one, the plant will have simple leaves. If this parameter is set to greater than one, the plant will have compound leaves.",
+     "kLeafCompoundPinnateOrPalmate": "How the leaflets are arranged within each compound leaf. If 'pinnate', compound leaves are arranged like the barbs on a feather. If 'palmate', compound leaves are arranged like the fingers on a hand.",
+     "kLeafCompoundPinnateArrangement": "If 'alternate', leaflets in a pinnate compound leaf are alternate (one to the left, one to the right, etc). If 'opposite', leaflets in a pinnate compound leaf are opposite (in pairs). If compound leaves are palmate, this parameter is not used.",
+     "kLeafCompoundRachisToPetioleRatio": "An index of how spread out the compound leaves are within the leaf stalk. The higher the number the greater the spread. In percent.",
+     "kLeafCompoundBendAngleAtStart": "The angle to bend the compound leaf between each leaflet when the leaf is first formed. A greater angle here can form an emerging leaf like a fiddlehead. 256 is a full turn.",
+     "kLeafCompoundBendAngleAtFullSize": "The angle to bend the compound leaf between each leaflet when the leaf is at full size. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Drawing petiole",
+    "params": {
+     "kLeafPetioleAngle": "The pull-down angle between the main stem and the leaf petiole (stalk). 256 is a full turn.",
+     "kLeafPetioleColor": "The color of leaf petioles (stalks).",
+     "kLeafPetioleLengthAtOptimalBiomass_mm": "The length of the leaf petiole when the leaf has accumulated the optimal (best) amount of biomass for a leaf. In mm.",
+     "kLeafPetioleWidthAtOptimalBiomass_mm": "The width of the leaf petiole when the leaf has accumulated the optimal (best) amount of biomass for a leaf. In mm.",
+     "kLeafPetioleTaperIndex": "How much to taper the leaf petiole's width as it reaches the leaf 3D object. For no tapering, choose 100% of initial width (the default). To taper the petiole, choose a lower percentage. In percent."
+    }
+   },
+   {
+    "name": "Drawing stipule",
+    "params": {
+     "kStipuleNumSections": "You can make a leaf stipule with one planar 3D object, in which case it looks sort of like a leaf, or you can make it with one 3D object drawn multiple times and spun around to produce an enclosed three-dimensional structure (like sections of an orange make up an orange). This is useful if you want to draw stipules that look like thorns or spikes. This parameter is the number of times to draw the specified 'section' 3D object to form the leaf stipule structure.",
+     "kStipuleObject3D": "The 3D object used to draw leaf stipules (or stipule sections).",
+     "kStipuleScaleAtOptimalLeafBiomass": "The drawing scale of the leaf stipule (or stipule section) 3D object when the leaf is fully grown. In percent.",
+     "kStipuleObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. For leaf stipules, this will normally be either 90 degrees or -90 degrees. Normally you will leave this at 90 or -90, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kStipuleObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kStipuleObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kStipuleFaceColor": "The front face (facing up) color for leaf stipules (or stipule sections).",
+     "kStipuleBackfaceColor": "The back face (facing down) color for leaf stipules (or stipule sections)."
+    }
+   },
+   {
+    "name": "Creation and growth",
+    "params": {
+     "kLeafOptimalBiomass": "The biomass (dry weight) of a complete or best leaf, expressed as a percentage of final plant dry weight. In percent.",
+     "kLeafSCurve": "Fraction of final optimal (best) leaf biomass (Y) for a given leaf age (X). Leaves tend to grow in an s-curve fashion, so simulated leaf demands for biomass from the plant attempt to follow this curve.",
+     "kLeafOptimalFractionOfOptimalBiomassAtCreation_frn": "A leaf is created by a meristem with some amount of biomass, and then grows to its final biomass. This is the fraction of final biomass the leaf has when it is created. If zero, the leaf starts with nothing; if one, the leaf starts at full size."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kLeafMinDaysToGrow": "The shortest number of days in which a leaf can grow to maturity, no matter how much biomass is available. This simulates physical limitations on the rate of growth. In days.",
+     "kLeafMaxDaysToGrow": "Days a leaf will accumulate biomass towards the optimal leaf biomass before it gives up and stops growing. This simulates the plant's concentration of resources on newer plant parts. In days."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Seedling leaves",
+  "groups": [
+   {
+    "name": "Drawing",
+    "params": {
+     "kSeedlingLeafObject3D": "The 3D object used to draw the seedling leaf or leaves (cotyledons) of this plant when it has just emerged from germination.",
+     "kSeedlingLeafScale": "The drawing scale of the seedling leaf 3D object when the seedling leaf is fully grown. In percent.",
+     "kSeedlingLeafObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. For leaves, this will normally be either 90 degrees or -90 degrees. Normally you will leave this at 90 or -90, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kSeedlingLeafObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kSeedlingLeafObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kSeedlingLeafFaceColor": "The front face (facing up) color for seedling leaves.",
+     "kSeedlingLeafBackfaceColor": "The back face (facing down) color for seedling leaves."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kSeedlingLeafNodesOnStemWhenFallsOff": "This is when the seedling leaf or leaves for this plant should fall off, based on the number of nodes (leaf positions) on the main stem. For example, if this number is 4, the seedling leaves will disappear when four leaves have appeared above the seedling leaves."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Primary flowers",
+  "groups": [
+   {
+    "name": "Petals",
+    "params": {
+     "kFlowerNumPetalsFemale": "The number of petals in this row on the flower.",
+     "kFlowerFemaleObject3D": "The 3D object used to draw first-row petals.",
+     "kFlowerScaleAtFullSizeFemale": "The drawing scale of the first-row petal 3D object when the flower is fully grown. In percent.",
+     "kFlowerFemaleObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleFaceColor": "The front face (facing in) color for flower petals.",
+     "kFlowerFemaleBackfaceColor": "The back face (facing out) color for flower petals.",
+     "kFlowerPetalsAreRadiallyArrangedFemale": "If 'yes', the petals in this row are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerFemaleObject3DPullbackAngle": "The angle at which the first-row petals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for petals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Creation and growth",
+    "params": {
+     "kFlowerOptimalBiomassFemale": "The biomass (dry weight) of a complete or best flower, expressed as a percentage of final plant dry weight. In percent.",
+     "kFlowerMinFractOptBiomassToOpenFlowerFemale": "The smallest fraction of the optimal (best) amount of flower biomass that must be accumulated before the flower can open.",
+     "kFlowerMinFractionOfOptimalBiomassToCreateFruitFemale": "The smallest fraction of the optimal (best) amount of flower biomass that must be accumulated before the flower can create a fruit."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kFlowerMinDaysToGrowFemale": "The shortest number of days in which the flower can grow to maturity, no matter how much biomass is available. This simulates physical limitations on the rate of growth. In days.",
+     "kFlowerMaxDaysToGrowIfOverMinFractionFemale": "Days the flower will accumulate biomass towards maturity before it gives up and stops growing. This simulates the plant's concentration of resources on newer meristems. In days.",
+     "kFlowerMinDaysBeforeOpeningFemale": "The shortest number of days after flower creation that the flower can open from the flower bud. In days.",
+     "kFlowerMinDaysBeforeSettingFruit": "The shortest number of days the flower can appear and grow before it can set a fruit. Set this to a high number if you don't want fruits on your plant. In days.",
+     "kFlowerDaysBeforeDropFemale": "Days between the appearance of flowers and their abscission (falling off). In days."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Primary inflorescences",
+  "groups": [
+   {
+    "name": "Architecture",
+    "params": {
+     "kInflorescenceNumFlowersOnMainBranchFemale": "The number of flowers on the main branch of the inflorescence. This is produced without variation.",
+     "kInflorescenceNumFlowersPerBranchFemale": "The number of flowers on each secondary branch (not the main branch) of the inflorescence. This number of flowers will be produced on each branch whenever an inflorescence is produced, with no variation.",
+     "kInflorescenceNumBranchesFemale": "The number of secondary inflorescence stems on the inflorescence. For spikes, racemes and umbels, this number should be zero. For panicles, this number depends on the number of flowers. Tertiary branches cannot be drawn.",
+     "kInflorescenceFemaleStalkColor": "The color of the inflorescence stem.",
+     "kInflorescenceFemalePedicelColor": "The color of pedicels (flower stems).",
+     "kInflorescenceBranchesAreAlternateFemale": "If 'yes', the branches on the inflorescence are alternate (one to the left, then one to the right, etc). If 'no', the branches on the inflorescence (if any) will be drawn opposite (in pairs).",
+     "kInflorescenceBranchAngleFemale": "The angle between the main inflorescence stem and each 'branch' of the inflorescence -- that is, each secondary inflorescence stem. Panicle inflorescences have branches; racemes do not. 256 is a full turn.",
+     "kInflorescenceInternodeAngleFemale": "The angle between sections of the inflorescence. To make the inflorescence bend over its length, make this angle greater than zero. 256 is a full turn.",
+     "kInflorescencePedicelAngleFemale": "The angle between the main inflorescence stem and each single flower stalk or pedicel. 256 is a full turn.",
+     "kInflorescencePeduncleAngleFromVegetativeStemFemale": "The angle at the start of the inflorescence if it comes out of an axillary bud from a plant stem (not used if the inflorescence is apical). 256 is a full turn.",
+     "kInflorescencePeduncleAngleFromVegetativeStemApicalFemale": "The angle at the start of the inflorescence if it comes out of an apical bud from a plant stem (not used if the inflorescence is axillary). 256 is a full turn.",
+     "kInflorescenceFlowersSpiralOnStemFemale": "If 'yes', the flowers on the inflorescence are drawn using the same phyllotaxis (spiraling) around the inflorescence stem (and branches) as is used for the main stem. If 'no', the flowers are drawn without spiraling.",
+     "kInflorescenceIsHeadFemale": "If 'yes', the inflorescence is of the composite type. The small disc flowers are drawn in a circle, each with one petal that looks something like a ray flower. This is not botanically accurate but looks right."
+    }
+   },
+   {
+    "name": "Size",
+    "params": {
+     "kInflorescenceTerminalStalkLengthFemale": "The length of the main inflorescence stem before the first flower if the inflorescence is apical (at the apex or end of a plant stem). In mm.",
+     "kInflorescencePeduncleLengthFemale": "The length of the inflorescence stem before the first flower stalk (pedicel) if the inflorescence is axillary (coming out of the leaf axils on plant stems). In mm.",
+     "kInflorescenceInternodeLengthFemale": "The length of the segments of the main inflorescence stem between pedicels (flower stalks). Similar to the internode length for the entire plant. For an umbelliferous flower, make this number very small; for a raceme or spike make this number larger. In mm.",
+     "kInflorescencePedicelLengthFemale": "The length of each pedicel (flower stalk) in the inflorescence. In mm.",
+     "kInflorescenceInternodeWidthFemale": "The width of the inflorescence stem when the inflorescence is fully grown. In mm.",
+     "kInflorescencePedicelTaperIndexFemale": "How much to taper the pedicel's width as it reaches the flower. For no tapering, choose 100% of initial width (the default). To taper the pedicel, choose a lower percentage. In percent."
+    }
+   },
+   {
+    "name": "Creation and growth",
+    "params": {
+     "kInflorescenceIsTerminalFemale": "The primary inflorescences for this plant are apical (at the apex or end of a plant stem). This parameter is only used if separate primary and secondary inflorescences are present on the plant.",
+     "kInflorescenceBiomassRequiredFemale": "The biomass (dry weight) of a complete or best inflorescence, expressed as a percentage of final plant dry weight. In percent.",
+     "kInflorescenceMinFractOptBiomassToCreateFemale": "The smallest fraction of the optimal (best) amount of inflorescence biomass that must be accumulated before the inflorescence can be created.",
+     "kInflorescenceMinFractOptBiomassForFlowersFemale": "The smallest fraction of the optimal (best) amount of inflorescence biomass that must be accumulated before the inflorescence can begin to create flowers."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kInflorescenceDaysToAllFlowersShowingFemale": "Days it takes to create the flowers on the inflorescence. Flowers are created without accumulating biomass beforehand. They begin to demand biomass as soon as they are created, to open from buds to flowers and then to grow to full size. In days.",
+     "kInflorescenceFlowersDrawTopToBottomFemale": "If 'yes', the flowers on the inflorescence develop in order from the top to the bottom (basipetal). If 'no', flowers develop from the bottom to the top (acropetal).",
+     "kInflorescenceMinDaysToCreateInflorescenceFemale": "The shortest number of days in which a reproductive meristem can produce an inflorescence, no matter how much biomass is available. This simulates physical limitations on the rate of growth. In days.",
+     "kInflorescenceMaxDaysToCreateIfOverMinFractFemale": "Days a reproductive meristem will accumulate biomass towards creation of an inflorescence before it gives up and creates a smaller inflorescence. This simulates the plant's concentration of resources on newer meristems. In days.",
+     "kInflorescenceMinDaysToGrowFemale": "The shortest number of days in which the inflorescence can possibly reach its optimal biomass after its creation. This simulates physical limitations on the rate of growth. In days.",
+     "kInflorescenceMaxDaysToGrowFemale": "Days the inflorescence will attempt to accumulate biomass to reach its optimal biomass (after its creation) before it stops growing. This simulates the plant's concentration of resources on the demands of newer plant parts. In days."
+    }
+   },
+   {
+    "name": "Bracts",
+    "params": {
+     "kInflorescenceFemaleBractNumBracts": "The number of inflorescence bracts.",
+     "kInflorescenceFemaleBractObject3D": "The 3D object used to draw inflorescence bracts.",
+     "kInflorescenceFemaleBractScaleAtFullSize": "The drawing scale of the inflorescence bract 3D object when the inflorescence is fully grown.",
+     "kInflorescenceFemaleBractObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kInflorescenceFemaleBractObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kInflorescenceFemaleBractObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kInflorescenceFemaleBractFaceColor": "The front face (facing up) color for inflorescence bracts.",
+     "kInflorescenceFemaleBractBackfaceColor": "The back face (facing down) color for inflorescence bracts.",
+     "kInflorescenceFemaleBractsAreRadiallyArranged": "If 'yes', the 3D objects used to draw inflorescence bracts are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kInflorescenceFemaleBractObject3DPullbackAngle": "The angle at which the inflorescence bracts are drawn back from the center of the stem. 256 is a full turn."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Fruit",
+  "groups": [
+   {
+    "name": "Drawing",
+    "params": {
+     "kFruitNumSections": "You can make a fruit with one planar 3D object, in which case it looks sort of like a leaf, or you can make it with one 3D object drawn multiple times and spun around to produce an enclosed three-dimensional structure (like sections of an orange make up an orange). This parameter is the number of times to draw the specified 'section' 3D object to form the fruit structure.",
+     "kFruitObject3D": "The 3D object used to draw fruit sections. Fruit sections do not simulate real objects; they just make it easier to draw roughly spherical fruits.",
+     "kFruitScaleAtFullSize": "The drawing scale of the fruit section 3D object when the fruit is fully grown. In percent.",
+     "kFruitObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFruitObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFruitObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFruitSectionsAreRadiallyArranged": "If 'yes', the 3D objects used to draw sections of a fruit are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFruitUnripeFaceColor": "The front face (facing in) color for sections of an unripe fruit.",
+     "kFruitUnripeBackfaceColor": "The back face (facing out) color for sections of an unripe fruit.",
+     "kFruitRipeFaceColor": "The front face (facing in) color for sections of a ripe fruit.",
+     "kFruitRipeBackfaceColor": "The back face (facing out) color for sections of a ripe fruit."
+    }
+   },
+   {
+    "name": "Creation and growth",
+    "params": {
+     "kFruitOptimumMass_pctMPB": "The biomass (dry weight) of a complete or best fruit, expressed as a percentage of final plant dry weight. In percent.",
+     "kFruitSCurve": "Fraction of final optimal (best) fruit biomass (Y) for a given fruit age (X). Fruits tend to grow in an s-curve fashion, so simulated fruit demands for biomass from the plant attempt to follow this curve."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kFruitMaxDaysToGrow": "Days a fruit will accumulate biomass towards maturity before it gives up and stops growing. This simulates the plant's concentration of resources on newer meristems. In days.",
+     "kFruitDaysToRipen": "Days it takes for a fruit on this plant to ripen once it has stopped expanding. This is only for drawing (it has a different color when it is ripe) and does not affect the model. In days."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Root top",
+  "groups": [
+   {
+    "name": "Drawing",
+    "params": {
+     "kRootTopShowsAboveGround": "The top of the root for this plant shows above the ground (and is worth looking at, as in a carrot or beet). If 'yes', a 3D object and colors should be chosen for the root top.",
+     "kRootTopObject3D": "The 3D object used to draw the top of the root (the part you can see sticking out of the ground, as in a carrot).",
+     "kRootTopScaleAtFullSize": "The drawing scale of the root top 3D object when the plant is mature. In percent.",
+     "kRootTopObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kRootTopObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kRootTopObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kRootTopFaceColor": "The front face (facing in) color for the root top.",
+     "kRootTopBackfaceColor": "The back face (facing out) color for the root top."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Secondary flowers",
+  "groups": [
+   {
+    "name": "Flower petals",
+    "params": {
+     "kFlowerNumPetalsMale": "The number of petals on the flower.",
+     "kFlowerMaleObject3D": "The 3D object used to draw the flower petals.",
+     "kFlowerScaleAtFullSizeMale": "The drawing scale of the flower petal 3D object when the flower is fully grown. In percent.",
+     "kFlowerMaleObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleFaceColor": "The front face (facing in) color for flower petals.",
+     "kFlowerMaleBackfaceColor": "The back face (facing out) color for flower petals.",
+     "kFlowerPetalsAreRadiallyArrangedMale": "If 'yes', the petals are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerMaleObject3DPullbackAngle": "The angle at which the petals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for petals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Creation and growth",
+    "params": {
+     "kFlowerOptimalBiomassMale": "The biomass (dry weight) of a complete or best flower, expressed as a percentage of final plant dry weight. In percent.",
+     "kFlowerMinFractOptBiomassToOpenFlowerMale": "The smallest fraction of the optimal (best) amount of flower biomass that must be accumulated before the flower can open."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kFlowerMinDaysToGrowMale": "The shortest number of days in which the flower can grow to maturity, no matter how much biomass is available. This simulates physical limitations on the rate of growth. In days.",
+     "kFlowerMaxDaysToGrowIfOverMinFractionMale": "Days the flower will accumulate biomass towards maturity before it gives up and stops growing. This simulates the plant's concentration of resources on newer meristems. In days.",
+     "kFlowerMinDaysBeforeOpeningMale": "The shortest number of days after flower creation that the flower can open from the flower bud. In days.",
+     "kFlowerDaysBeforeDropMale": "Days between the appearance of flowers and their abscission (falling off). In days."
+    }
+   },
+   {
+    "name": "Stamens",
+    "params": {
+     "kFlowerNumStamensMale": "The number of stamens on the flower.",
+     "kFlowerFilamentLengthMale": "How long to draw the filament when the flower is fully grown. A filament is the stalk that (with the anther) makes up the stamen, the pollen-holding part of the flower. In mm.",
+     "kFlowerFilamentWidthMale": "The width of the filament when the flower is fully grown. In mm.",
+     "kFlowerFilamentTaperIndexMale": "How much to taper the filament's width as it reaches the anther 3D object. For no tapering, choose 100% of initial width (the default). To taper the filament, choose a lower percentage. In percent.",
+     "kFlowerFilamentColorMale": "The color of filaments (anther stalks).",
+     "kFlowerAntherMaleObject3DPullbackAngle": "The angle at which the filaments are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. 256 is a full turn.",
+     "kFlowerAntherNumSectionsMale": "You can make an anther with one planar 3D object, in which case it looks sort of like a leaf, or you can make it with one 3D object drawn multiple times and spun around to produce an enclosed three-dimensional structure (like sections of an orange make up an orange). This parameter is the number of times to draw the specified 'section' 3D object to form the anther structure.",
+     "kFlowerMaleAntherObject3D": "The 3D object used to draw the anthers on the flower.",
+     "kFlowerAntherScaleAtFullSizeMale": "The drawing scale of the anther 3D object when the flower is fully grown.",
+     "kFlowerMaleAntherObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleAntherObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleAntherObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerAntherMaleFaceColor": "The front face (facing in) color for anthers.",
+     "kFlowerAntherMaleBackfaceColor": "The back face (facing out) color for anthers.",
+     "kFlowerAntherSectionsAreRadiallyArrangedMale": "If 'yes', the 3D objects used to draw one anther are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object)."
+    }
+   },
+   {
+    "name": "Sepals",
+    "params": {
+     "kFlowerSepalNumPetalsMale": "The number of sepals on the flower.",
+     "kFlowerMaleSepalObject3D": "The 3D object used to draw the sepals.",
+     "kFlowerSepalScaleAtFullSizeMale": "The drawing scale of the sepal 3D object when the flower is fully grown.",
+     "kFlowerMaleSepalObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleSepalObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleSepalObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerSepalMaleFaceColor": "The front face (facing in) color for sepals.",
+     "kFlowerSepalMaleBackfaceColor": "The back face (facing out) color for sepals.",
+     "kFlowerSepalPetalsAreRadiallyArrangedMale": "If 'yes', the 3D objects used to draw the sepals are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerSepalMaleObject3DPullbackAngle": "The angle at which the sepals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for sepals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Flower bud",
+    "params": {
+     "kFlowerMaleBudOption": "If 'no bud', don't draw a bud on the flower at all. If 'single 3D object bud', draw a single 3D object (usually spun around in a circle) during the bud stage (this is the pre-PS2 style). If 'unfolding flower', don't draw a separate bud, but 'open up' the flower by drawing all of its parts small and folded in together.",
+     "kFlowerBudNumPetalsMale": "The number of flower bud petals.",
+     "kFlowerMaleBudObject3D": "The 3D object used to draw the flower petals.",
+     "kFlowerBudScaleAtFullSizeMale": "The drawing scale of the flower bud petal 3D object when the flower bud is fully grown (before the flower appears).",
+     "kFlowerMaleBudObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleBudObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerMaleBudObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerBudMaleFaceColor": "The front face (facing in) color for flower bud petals.",
+     "kFlowerBudMaleBackfaceColor": "The back face (facing out) color for flower bud petals.",
+     "kFlowerBudPetalsAreRadiallyArrangedMale": "If 'yes', the 3D objects used to draw the flower bud are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerBudMaleObject3DPullbackAngle": "The angle at which the bud petals are drawn back from the center of the flower. 256 is a full turn."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Secondary inflorescences",
+  "groups": [
+   {
+    "name": "Architecture",
+    "params": {
+     "kInflorescenceNumFlowersOnMainBranchMale": "The number of flowers on the main branch of the inflorescence. This is produced without variation.",
+     "kInflorescenceNumFlowersPerBranchMale": "The number of flowers on each secondary branch (not the main branch) of the inflorescence. This number of flowers will be produced on each branch whenever an inflorescence is produced, with no variation.",
+     "kInflorescenceNumBranchesMale": "The number of secondary inflorescence stems on the inflorescence. For spikes, racemes and umbels, this number should be zero. For panicles, this number depends on the number of flowers. Tertiary branches cannot be drawn.",
+     "kInflorescenceMaleStalkColor": "The color of the inflorescence stem.",
+     "kInflorescenceMalePedicelColor": "The color of pedicels (flower stems).",
+     "kInflorescenceBranchesAreAlternateMale": "If 'yes', the branches on the inflorescence are alternate (one to the left, then one to the right, etc). If 'no', the branches on the inflorescence (if any) will be drawn opposite (in pairs).",
+     "kInflorescenceBranchAngleMale": "The angle between the main inflorescence stem and each 'branch' of the inflorescence -- that is, each secondary inflorescence stem. Panicle inflorescences have branches; racemes do not. 256 is a full turn.",
+     "kInflorescenceInternodeAngleMale": "The angle between sections of the inflorescence. To make the inflorescence bend over its length, make this angle greater than zero. 256 is a full turn.",
+     "kInflorescencePedicelAngleMale": "The angle between the main inflorescence stem and each single flower stalk or pedicel. 256 is a full turn.",
+     "kInflorescencePeduncleAngleFromVegetativeStemMale": "The angle at the start of the inflorescence if it comes out of an axillary bud from a plant stem (not used if the inflorescence is apical). 256 is a full turn.",
+     "kInflorescencePeduncleAngleFromVegetativeStemApicalMale": "The angle at the start of the inflorescence if it comes out of an apical bud from a plant stem (not used if the inflorescence is axillary). 256 is a full turn.",
+     "kInflorescenceFlowersSpiralOnStemMale": "If 'yes', the flowers on the inflorescence are drawn using the same phyllotaxis (spiraling) around the inflorescence stem (and branches) as is used for the main stem. If 'no', the flowers are drawn without spiraling.",
+     "kInflorescenceIsHeadMale": "The inflorescence is of the composite type. The small disc flowers are drawn in a circle, each with one petal that looks something like a ray flower. This is not botanically accurate but looks right."
+    }
+   },
+   {
+    "name": "Size",
+    "params": {
+     "kInflorescenceTerminalStalkLengthMale": "The length of the main inflorescence stem before the first flower if the inflorescence is apical (at the apex or end of a plant stem). In mm.",
+     "kInflorescencePeduncleLengthMale": "The length of the primary inflorescence stem before the first flower stalk (pedicel) if the inflorescence is axillary (coming out of the leaf axils on plant stems). In mm.",
+     "kInflorescenceInternodeLengthMale": "The length of the segments of the main inflorescence stem between pedicels (flower stalks). Similar to the internode length for the entire plant. For an umbelliferous flower, make this number very small; for a raceme or spike make this number larger. In mm.",
+     "kInflorescencePedicelLengthMale": "The length of each pedicel (flower stalk) in the inflorescence. In mm.",
+     "kInflorescenceInternodeWidthMale": "The width of the inflorescence stem when the inflorescence is fully grown. In mm.",
+     "kInflorescencePedicelTaperIndexMale": "How much to taper the pedicel's width as it reaches the flower. For no tapering, choose 100% of initial width (the default). To taper the pedicel, choose a lower percentage. In percent."
+    }
+   },
+   {
+    "name": "Creation and growth",
+    "params": {
+     "kInflorescenceIsTerminalMale": "The secondary inflorescences for this plant are apical (at the apex or end of a plant stem). This parameter is only used if separate primary and secondary inflorescences are present on the plant.",
+     "kInflorescenceBiomassRequiredMale": "The biomass (dry weight) of a complete or best inflorescence, expressed as a percentage of final plant dry weight. In percent.",
+     "kInflorescenceMinFractOptBiomassToCreateMale": "The smallest fraction of the optimal (best) amount of inflorescence biomass that must be accumulated before the inflorescence can be created.",
+     "kInflorescenceMinFractOptBiomassForFlowersMale": "The smallest fraction of the optimal (best) amount of inflorescence biomass that must be accumulated before the inflorescence can begin to create flowers."
+    }
+   },
+   {
+    "name": "Timing",
+    "params": {
+     "kInflorescenceDaysToAllFlowersShowingMale": "Days it takes to create the flowers on the inflorescence. Flowers are created without accumulating biomass beforehand. They begin to demand biomass as soon as they are created, to open from buds to flowers and then to grow to full size. In days.",
+     "kInflorescenceFlowersDrawTopToBottomMale": "If 'yes', the flowers on the inflorescence develop in order from the top to the bottom (basipetal). If 'no', flowers develop from the bottom to the top (acropetal).",
+     "kInflorescenceMinDaysToCreateInflorescenceMale": "The shortest number of days in which a reproductive meristem can produce an inflorescence, no matter how much biomass is available. This simulates physical limitations on the rate of growth. In days.",
+     "kInflorescenceMaxDaysToCreateIfOverMinFractMale": "Days a reproductive meristem will accumulate biomass towards creation of an inflorescence before it gives up and creates a smaller inflorescence. This simulates the plant's concentration of resources on newer meristems. In days.",
+     "kInflorescenceMinDaysToGrowMale": "The shortest number of days in which the inflorescence can possibly reach its optimal biomass after its creation. This simulates physical limitations on the rate of growth. In days.",
+     "kInflorescenceMaxDaysToGrowMale": "Days the inflorescence will attempt to accumulate biomass to reach its optimal biomass (after its creation) before it stops growing. This simulates the plant's concentration of resources on the demands of newer plant parts. In days."
+    }
+   },
+   {
+    "name": "Bracts",
+    "params": {
+     "kInflorescenceMaleBractNumBracts": "The number of inflorescence bracts.",
+     "kInflorescenceMaleBractObject3D": "The 3D object used to draw inflorescence bracts.",
+     "kInflorescenceMaleBractScaleAtFullSize": "The drawing scale of the inflorescence bract 3D object when the inflorescence is fully grown.",
+     "kInflorescenceMaleBractObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kInflorescenceMaleBractObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kInflorescenceMaleBractObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kInflorescenceMaleBractFaceColor": "The front face (facing in) color for inflorescence bracts.",
+     "kInflorescenceMaleBractBackfaceColor": "The back face (facing out) color for inflorescence bracts.",
+     "kInflorescenceMaleBractsAreRadiallyArranged": "If 'yes', the 3D objects used to draw inflorescence bracts are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kInflorescenceMaleBractObject3DPullbackAngle": "The angle at which the inflorescence bracts are drawn back from the center of the stem. 256 is a full turn."
+    }
+   }
+  ]
+ },
+ {
+  "name": "Primary flowers, advanced",
+  "groups": [
+   {
+    "name": "Pistils",
+    "params": {
+     "kFlowerNumPistilsFemale": "The number of pistils on the flower.",
+     "kFlowerStyleLengthFemale": "How long to draw the style at its full size. A style is the stalk that (with the stigma) makes up the pistil, the pollen-receiving part of the flower. In mm.",
+     "kFlowerStyleWidthFemale": "The width of the style when the flower is fully grown. In mm.",
+     "kFlowerStyleTaperIndexFemale": "How much to taper the style's width as it reaches the anther 3D object. For no tapering, choose 100% of initial width (the default). To taper the style, choose a lower percentage. In percent.",
+     "kFlowerStigmaFemaleObject3DPullbackAngle": "The angle at which the styles are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. 256 is a full turn.",
+     "kFlowerStyleColorFemale": "The color of styles (pistil stalks).",
+     "kFlowerStigmaNumSectionsFemale": "You can make a stigma with one planar 3D object, in which case it looks sort of like a leaf, or you can make it with one 3D object drawn multiple times and spun around to produce an enclosed three-dimensional structure (like sections of an orange make up an orange). This parameter is the number of times to draw the specified 'section' 3D object to form the stigma structure.",
+     "kFlowerFemaleStigmaObject3D": "The 3D object used to draw the stigma (pollen receiver).",
+     "kFlowerStigmaScaleAtFullSizeFemale": "The drawing scale of the stigma section 3D object when the flower is fully grown.",
+     "kFlowerFemaleStigmaObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleStigmaObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleStigmaObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerStigmaFemaleFaceColor": "The front face (facing in) color for stigmas.",
+     "kFlowerStigmaFemaleBackfaceColor": "The back face (facing out) color for stigmas.",
+     "kFlowerStigmaSectionsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw the stigma are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object)."
+    }
+   },
+   {
+    "name": "Stamens",
+    "params": {
+     "kFlowerNumStamensFemale": "The number of stamens on the flower.",
+     "kFlowerFilamentLengthFemale": "How long to draw the filament at its full size. A filament is the stalk that (with the anther) makes up the stamen, the pollen-holding part of the flower. In mm.",
+     "kFlowerFilamentWidthFemale": "The width of the filament when the flower is fully grown. In mm.",
+     "kFlowerFilamentTaperIndexFemale": "How much to taper the filament's width as it reaches the anther 3D object. For no tapering, choose 100% of initial width (the default). To taper the filament, choose a lower percentage. In percent.",
+     "kFlowerFilamentColorFemale": "The color of filaments (anther stalks).",
+     "kFlowerAntherFemaleObject3DPullbackAngle": "The angle at which the filaments are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. 256 is a full turn.",
+     "kFlowerAntherNumSectionsFemale": "You can make an anther with one planar 3D object, in which case it looks sort of like a leaf, or you can make it with one 3D object drawn multiple times and spun around to produce an enclosed three-dimensional structure (like sections of an orange make up an orange). This parameter is the number of times to draw the specified 'section' 3D object to form the anther structure.",
+     "kFlowerFemaleAntherObject3D": "The 3D object used to draw the anthers on the flower.",
+     "kFlowerAntherScaleAtFullSizeFemale": "The drawing scale of the anther section 3D object when the flower is fully grown.",
+     "kFlowerFemaleAntherObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleAntherObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleAntherObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerAntherFemaleFaceColor": "The front face (facing in) color for anthers.",
+     "kFlowerAntherFemaleBackfaceColor": "The back face (facing out) color for anthers.",
+     "kFlowerAntherSectionsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw the anther are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object)."
+    }
+   },
+   {
+    "name": "Second row of petals",
+    "params": {
+     "kFlowerPetal2NumPetalsFemale": "The number of second-row petals.",
+     "kFlowerFemalePetal2Object3D": "The 3D object used to draw second-row petals.",
+     "kFlowerPetal2ScaleAtFullSizeFemale": "The drawing scale of the second-row petal 3D object when the flower is fully grown.",
+     "kFlowerFemalePetal2Object3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal2Object3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal2Object3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerPetal2FemaleFaceColor": "The front face (facing in) color for second-row petals.",
+     "kFlowerPetal2FemaleBackfaceColor": "The back face (facing out) color for second-row petals.",
+     "kFlowerPetal2PetalsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw second-row petals are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerPetal2FemaleObject3DPullbackAngle": "The angle at which the second-row petals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for these petals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Third row of petals",
+    "params": {
+     "kFlowerPetal3NumPetalsFemale": "The number of third-row petals.",
+     "kFlowerFemalePetal3Object3D": "The 3D object used to draw third-row petals.",
+     "kFlowerPetal3ScaleAtFullSizeFemale": "The drawing scale of the third-row petal 3D object when the flower is fully grown.",
+     "kFlowerFemalePetal3Object3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal3Object3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal3Object3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerPetal3FemaleFaceColor": "The front face (facing in) color for third-row petals.",
+     "kFlowerPetal3FemaleBackfaceColor": "The back face (facing out) color for third-row petals.",
+     "kFlowerPetal3PetalsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw third-row petals are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerPetal3FemaleObject3DPullbackAngle": "The angle at which the third-row petals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for these petals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Fourth row of petals",
+    "params": {
+     "kFlowerPetal4NumPetalsFemale": "The number of fourth-row petals.",
+     "kFlowerFemalePetal4Object3D": "The 3D object used to draw fourth-row petals.",
+     "kFlowerPetal4ScaleAtFullSizeFemale": "The drawing scale of the fourth-row petal 3D object when the flower is fully grown.",
+     "kFlowerFemalePetal4Object3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal4Object3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal4Object3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerPetal4FemaleFaceColor": "The front face (facing in) color for fourth-row petals.",
+     "kFlowerPetal4FemaleBackfaceColor": "The back face (facing out) color for fourth-row petals.",
+     "kFlowerPetal4PetalsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw fourth-row petals are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerPetal4FemaleObject3DPullbackAngle": "The angle at which the fourth-row petals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for these petals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Fifth row of petals",
+    "params": {
+     "kFlowerPetal5NumPetalsFemale": "The number of fifth-row petals.",
+     "kFlowerFemalePetal5Object3D": "The 3D object used to draw fifth-row petals.",
+     "kFlowerPetal5ScaleAtFullSizeFemale": "The drawing scale of the fifth-row petal 3D object when the flower is fully grown.",
+     "kFlowerFemalePetal5Object3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal5Object3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemalePetal5Object3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerPetal5FemaleFaceColor": "The front face (facing in) color for fifth-row petals.",
+     "kFlowerPetal5FemaleBackfaceColor": "The back face (facing out) color for fifth-row petals.",
+     "kFlowerPetal5PetalsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw fifth-row petals are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerPetal5FemaleObject3DPullbackAngle": "The angle at which the fifth-row petals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for these petals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Sepals",
+    "params": {
+     "kFlowerSepalNumPetalsFemale": "The number of sepals on the flower.",
+     "kFlowerFemaleSepalObject3D": "The 3D object used to draw sepals.",
+     "kFlowerSepalScaleAtFullSizeFemale": "The drawing scale of the sepal 3D object when the flower is fully grown.",
+     "kFlowerFemaleSepalObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleSepalObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleSepalObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerSepalFemaleFaceColor": "The front face (facing in) color for sepals.",
+     "kFlowerSepalFemaleBackfaceColor": "The back face (facing out) color for sepals.",
+     "kFlowerSepalPetalsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw sepals are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerSepalFemaleObject3DPullbackAngle": "The angle at which the sepals are drawn back from the center of the flower. Usually you will want to specify an increasing angle for each layer of floral parts. How this appears on the plant depends on how the 3D object you are using for sepals was defined. 256 is a full turn."
+    }
+   },
+   {
+    "name": "Flower bud",
+    "params": {
+     "kFlowerFemaleBudOption": "If 'no bud', don't draw a bud on the flower at all. If 'single 3D object bud', draw a single 3D object (usually spun around in a circle) during the bud stage (this is the pre-PS2 style). If 'unfolding flower', don't draw a separate bud, but 'open up' the flower by drawing all of its parts small and folded in together.",
+     "kFlowerBudNumPetalsFemale": "The number of flower bud petals.",
+     "kFlowerFemaleBudObject3D": "The 3D object used to draw flower bud petals.",
+     "kFlowerBudScaleAtFullSizeFemale": "The drawing scale of the flower bud petal 3D object when the flower bud is fully grown (before the flower appears).",
+     "kFlowerFemaleBudObject3DXRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the X dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleBudObject3DYRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Y dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerFemaleBudObject3DZRotationBeforeDraw": "Just before this 3D object is drawn, it will be rotated in the Z dimension by this amount. Normally you will leave this at zero, but you might need to set it differently if you have imported 3D objects from DXF files. 256 is a full turn.",
+     "kFlowerBudFemaleFaceColor": "The front face (facing in) color for flower bud petals.",
+     "kFlowerBudFemaleBackfaceColor": "The back face (facing out) color for flower bud petals.",
+     "kFlowerBudPetalsAreRadiallyArrangedFemale": "If 'yes', the 3D objects used to draw the flower bud are drawn rotated at different angles to make them form a circle around the stem. If 'no', they are all drawn at the same angle (and usually there is only one oddly-shaped 3D object).",
+     "kFlowerBudFemaleObject3DPullbackAngle": "The angle at which the flower bud petals are drawn back from the center of the flower. Usually you will want this angle to be small, to create a closed bud. 256 is a full turn."
+    }
+   }
+  ]
+ }
+]

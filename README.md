@@ -38,9 +38,13 @@ Tested on Blender 4.2 LTS and 5.x. No external Python packages.
 | **Selected plant** | Age, Growth (% of full) and Seed; the round arrow gives every selected plant a new random seed. |
 | **Apply to Selected** | Turns the selected plants into another species, preset or breed. They keep their place, growth, seed and animation. |
 | **Save Preset** | Saves the plant with its settings and age. |
+| **Growth Stages in a Row** | Copies the active plant at several ages, from young to full grown, and lines the copies up next to it. Set the number of stages in the box that opens at the bottom left. |
 | **Smooth Shading** | Smooth or flat shading; it stays when the plant regrows. |
+| **Stem sides** | 3 to 20 sides per stem. The default 3 keeps the mesh light; more sides look rounder. |
 | **Convert to Mesh** | Makes the selected plants ordinary meshes for hand editing. They stop growing. |
 | **Wizard sections** | Meristems, Internodes, Leaves, Compound leaves, Inflorescence placement and drawing, Flowers, Fruits. The last three appear only once the plant can flower. |
+| **Growth curves** | When the plant, its leaves and its fruit grow fast or slow. Each curve goes through two points that you set by age and size. |
+| **All parameters** | All 340 working parameters of the original, by section or by search. Hover one to read the original's hint. |
 | **Breeder** | Cross two plants into offspring (see below). |
 | **Export** | Writes one JSON config per plant (`plant_id`, `species`, `seed`, `planted_date`, plus `params` if you edited or bred it) to the *Config export dir*, for headless or CI regeneration. |
 
@@ -67,6 +71,10 @@ Age is the plant's own property. Hover **Age (days)** or **Growth (%)** and pres
 ### Materials
 
 Each plant part (leaf, petiole, petals...) has its own material slot. Edit the material or assign your own: it stays when the plant regrows.
+
+Leaves, petals and other flat parts can have a different color on the back. In the material these are two shaders: *Principled BSDF* is the front and *PlantStudio Back* is the back. glTF has no two-sided colors, so exported files get the front color only.
+
+Plants made before 0.8 looked paler than the original. Their colors are corrected when you open the file; materials you restyled are left alone.
 
 ## Where your files go
 
@@ -108,11 +116,13 @@ plantstudio_blender/
 │   ├── params.py, pla_parser.py, tdo_parser.py, normalize.py
 │   ├── factory.py      # create_plant() / grow_species()
 │   ├── breeding.py     # breeder: inherit() + strategy
+│   ├── param_sections.* # the original's parameter list with hints
 │   ├── rng.py          # deterministic LFSR matching the original
 │   └── ...             # math, growth %, species library, defaults
 ├── ui_panel.py         # N-panel
 ├── operators.py        # create, load, save, breed, render, export
 ├── wizard.py           # sliders <-> parameters, live rebuild timer
+├── param_panel.py      # all parameters, growth curves
 ├── scene_bridge.py     # mesh build, materials, collections
 ├── animator.py         # age/growth sync, frame-change handler
 ├── data/               # bundled .pla species + 3D object library (.tdo)
@@ -147,7 +157,7 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 |---|---|
 | `.pla` | Plant species definition. Latin-1 text: `[Species Name] start PlantStudio plant <v2.0>`, then `Param Name [kFieldID] =value`. Can embed custom 3D parts. |
 | `.tdo` | 3D object library. `Name=…`, `Point=x y z`, `Triangle=i j k` (1-based). |
-| preset `.json` | `{name, category, base_species, day, knobs}` |
+| preset `.json` | `{name, category, base_species, day, knobs}`, plus `params` with what you changed under *All parameters* |
 | breed `.json` | `{name, parents, strategy, params, day}`: the offspring's full parameter set. |
 | config `.json` | `{plant_id, species, seed, planted_date}` (ISO date). Edited and bred plants also have `params`, the full parameter set, because species + seed no longer describe them. |
 
@@ -172,11 +182,13 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 |---|---|
 | Plant breeder (Breeding Room) | Present |
 | Wizard | Present (8 sections) |
+| Parameter panel | Present (*All parameters*, with the original's hints) |
 | Species libraries | Present: the original library plus 71 user-made plants from the Plant Exchange |
-| Time series / animation | Present (keyframe age or growth %) |
+| Time series / animation | Present (*Growth Stages in a Row*; keyframe age or growth %) |
+| Posing single parts | Missing. Use *Convert to Mesh* and edit by hand. |
 | External `.pla` import | Missing. The plants from the official Plant Exchange are already bundled. |
 | 3D object (TDO) editor | Missing. Shape pickers only. |
-| Hints and help | Missing. The parameter hint strings could become tooltips. |
+| Hints and help | Hints are tooltips; the help file is not included. |
 | Plant statistics | Missing (low priority) |
 | Multi-plant arrangement | Mostly covered by Blender's own tools |
 | DXF/POV/BMP export, image hoses | Superseded by Blender |

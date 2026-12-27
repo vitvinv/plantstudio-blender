@@ -132,6 +132,17 @@ FRIENDLY_CHANGES = {
         "New plants appear at the 3D cursor. Apply to Selected turns the "
         "plants you already placed into another species, keeping their place "
         "and animation.",
+        "Colors are now as rich as in the original PlantStudio (they used to "
+        "look washed out), and leaves and petals can have a different color "
+        "on the back. Plants in your old files get the right colors too.",
+        "All 340 working parameters of the original can be edited, with "
+        "search and the original's hints as tooltips.",
+        "Growth curves: choose when a plant, its leaves and its fruit grow "
+        "fast or slow.",
+        "Growth Stages in a Row: one click shows a plant at several ages, "
+        "side by side.",
+        "Stem sides: make stems rounder when you need it, up to 20 sides. "
+        "The default is still 3, so meshes stay light.",
         "New buttons: random seed for all selected plants, Smooth Shading, "
         "and Convert to Mesh for editing by hand.",
         "Breeding: offspring line up next to their parent at the same age, "
@@ -140,6 +151,8 @@ FRIENDLY_CHANGES = {
         "per plant part.",
         "Presets remember the plant's age. Loading presets and breeds from "
         "the menu works again.",
+        "Bred plants no longer lose their tilt or mix up leaves and seedling "
+        "leaves. Paired leaflets and several stipules per leaf now work.",
         "Plants rebuild 9-27% faster, and the panel tells you when a plant "
         "can't be rebuilt.",
     ],

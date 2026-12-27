@@ -28,7 +28,8 @@ import bpy  # noqa: E402
 import plantstudio_blender  # noqa: E402
 
 plantstudio_blender.register()
-from plantstudio_blender import animator, operators, ui_panel, wizard  # noqa: E402
+from plantstudio_blender import (animator, operators, param_panel,  # noqa: E402
+                                 scene_bridge, ui_panel, wizard)
 
 PS = bpy.ops.plantstudio
 SCENE = bpy.context.scene
@@ -365,6 +366,204 @@ def test_old_file_materials_are_reused():
     animator.rebuild_plant_at_day(obj)
     slot = json.loads(obj["ps_slots"])["leaf"][0]
     assert obj.data.materials[slot] == old
+
+
+def leaf_material(obj):
+    return obj.data.materials[json.loads(obj["ps_slots"])["leaf"][0]]
+
+
+def shown(mat, node="Principled BSDF"):
+    return tuple(mat.node_tree.nodes[node].inputs["Base Color"].default_value)
+
+
+def test_old_files_get_right_colors_and_keep_their_stems():
+    obj, mine = add("Daylily"), add("rose")
+    color = json.loads(obj["ps_slots"])["leaf"][1]
+    raw = scene_bridge._raw_rgba(color)
+    right = scene_bridge.color_to_rgba(color)
+    for plant in (obj, mine):  # back to what 0.7 made
+        mat = leaf_material(plant)
+        nodes = mat.node_tree.nodes
+        for node in list(nodes):
+            if node.name not in ("Principled BSDF", "Material Output"):
+                nodes.remove(node)
+        mat.node_tree.links.new(nodes["Principled BSDF"].outputs[0],
+                                nodes["Material Output"].inputs[0])
+        slots = {k: v[:2] for k, v in json.loads(plant["ps_slots"]).items()}
+        plant["ps_slots"] = json.dumps(slots)
+        del plant["ps_stem_sides"], plant["ps_built_sides"]
+    base = lambda o: leaf_material(o).node_tree.nodes[  # noqa: E731
+        "Principled BSDF"].inputs["Base Color"]
+    base(obj).default_value = raw
+    base(mine).default_value = (0.9, 0.1, 0.7, 1)  # restyled by the user
+    before = shape(obj)
+    for _ in range(2):  # opening the file again must not convert twice
+        scene_bridge.upgrade_old_plants()
+        assert all(abs(a - b) < 1e-4 for a, b in zip(base(obj).default_value,
+                                                     right))
+    assert obj["ps_stem_sides"] == 3 and shape(obj) == before
+    for plant in (obj, mine):
+        animator.rebuild_plant_at_day(plant)
+    assert scene_bridge.BACK_NODE in leaf_material(obj).node_tree.nodes
+    assert len(leaf_material(mine).node_tree.nodes) == 2
+    assert abs(base(mine).default_value[0] - 0.9) < 1e-4
+
+
+def test_leaf_has_two_sides():
+    obj = add("Daylily")
+    params = operators.params_for_object(obj).leafTdoParams
+    assert params.faceColor != params.backfaceColor
+    mat = leaf_material(obj)
+    for node, color in (("Principled BSDF", params.faceColor),
+                        (scene_bridge.BACK_NODE, params.backfaceColor)):
+        assert all(abs(a - b) < 1e-4 for a, b in zip(
+            shown(mat, node), scene_bridge.color_to_rgba(color))), node
+    # glTF export has to find the front color
+    path = os.path.join(HOME, "leaf.glb")
+    select(obj)
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True)
+    with open(path, "rb") as f:
+        data = f.read()
+    size = int.from_bytes(data[12:16], "little")
+    exported = {m["name"]: m["pbrMetallicRoughness"]["baseColorFactor"]
+                for m in json.loads(data[20:20 + size])["materials"]}
+    assert all(abs(a - b) < 1e-3 for a, b in zip(
+        exported[mat.name], shown(mat))), exported[mat.name]
+
+
+def test_stem_sides():
+    obj = add("Daylily")
+    assert obj["ps_stem_sides"] == 3
+    before = shape(obj)
+    obj["ps_stem_sides"] = 12
+    animator.refresh_stale_plants()
+    assert obj["ps_built_sides"] == 12 and shape(obj)[1] > before[1]
+    after = shape(obj)
+    obj["ps_day"] = int(obj["ps_day"]) - 1
+    animator.refresh_stale_plants()
+    obj["ps_day"] = int(obj["ps_day"]) + 1
+    animator.refresh_stale_plants()
+    assert shape(obj) == after
+
+
+def test_growth_stages():
+    parent = add("Daylily", 40)
+    parent.location = (2, 40, 0)
+    parent.keyframe_insert('["ps_day"]', frame=1)
+    before = set(bpy.data.objects)
+    materials = len(bpy.data.materials)
+    PS.growth_stages(count=4)
+    row = sorted((o for o in bpy.data.objects if o not in before),
+                 key=lambda o: o.location.x)
+    full = parent["ps_maturity"]
+    assert [o["ps_day"] for o in row] == [round(full * i / 4)
+                                          for i in (1, 2, 3, 4)]
+    assert parent["ps_day"] == 40 and not any(o.animation_data for o in row)
+    bpy.context.view_layer.update()
+    edges = [operators._x_range(o) for o in [parent] + row]
+    assert all(a[1] < b[0] for a, b in zip(edges, edges[1:])), edges
+    assert leaf_material(row[0]) == leaf_material(row[3])
+    assert len(bpy.data.materials) - materials <= 12, "copies share materials"
+
+
+def test_every_parameter_reads_and_writes():
+    """Through the real Blender properties, on two very different plants."""
+    params = SCENE.ps_params
+    for species in ("corn", "tomato"):
+        obj = add(species)
+        before = obj.get("ps_params")
+        for pid in param_panel.HINTS:
+            if pid in param_panel.TWINS:
+                continue
+            name = param_panel.prop_name(pid)
+            value = getattr(params, name)
+            value = value if isinstance(value, (str, int, float)) \
+                else tuple(value)
+            entry = param_panel._ENTRIES[pid]
+            if isinstance(value, float) and \
+                    not entry["lo"] <= value <= entry["hi"]:
+                continue
+            setattr(params, name, value)  # its own value: nothing to store
+            assert obj.get("ps_params") == before, (species, pid, value,
+                                                    obj["ps_params"])
+    animator.refresh_stale_plants()
+
+
+def test_all_parameters_edit_the_plant():
+    params = SCENE.ps_params
+    obj = add("tomato")
+    base = shape(obj)
+    params.kLeafCompoundPinnateArrangement = "1"
+    params.kLeafFaceColor = (1.0, 0.0, 0.0)
+    params.kGeneralLineDivisions = 6
+    params.kSeedlingLeafObject3D = "Leaf, violet 2"
+    params.kLeafSCurve = (0.5, 0.2, 0.4, 0.9)  # late point before the early
+    animator.refresh_stale_plants()
+    own = json.loads(obj["ps_params"])
+    assert len(own) == 5, own
+    curve = own["pLeaf.sCurveParams"]
+    assert curve[2] > curve[0] and curve[3] > curve[1], curve
+    assert own["pLeaf.leafTdoParams.FaceColor"] == [255, 0, 0]
+    assert shown(leaf_material(obj))[:3] == (1.0, 0.0, 0.0)
+    edited = shape(obj)
+    assert edited != base and params.kSeedlingLeafObject3D == "Leaf, violet 2"
+    # presets, breeding and export all carry them
+    PS.save_preset(preset_name="red", category="NEW", new_category="Cat")
+    PS.load_preset(species_name="", preset_name="red", preset_category="Cat",
+                   breed_name="")
+    copy = active()
+    copy["ps_seed"], copy["ps_day"] = obj["ps_seed"], obj["ps_day"]
+    animator.refresh_stale_plants()
+    assert json.loads(copy["ps_params"]) == own and shape(copy) == edited
+    assert not operators._is_plain_species(copy)
+    SCENE.ps_breeder.mutation_scale = 0
+    kid = breed(obj)[0]
+    SCENE.ps_breeder.mutation_scale = 100
+    assert operators.params_for_object(kid).pGeneral.lineDivisions == 6
+    # back to the species' own values: nothing is stored
+    select(obj)
+    params.kGeneralLineDivisions = 3
+    assert "pGeneral.LineDivisions" not in json.loads(obj["ps_params"])
+    PS.load_preset(species_name="rose", preset_name="", apply=True)
+    assert "ps_params" not in obj
+
+
+def test_panel_draws():
+    """Draws every section open; Blender checks the names and types."""
+    class Layout:
+        def __init__(self):
+            self.count = 0
+
+        def prop(self, data, name, **_kw):
+            if not name.startswith("["):
+                data.bl_rna.properties[name]
+                getattr(data, name)
+            self.count += 1
+
+        def panel(self, _idname, default_closed=False):
+            return self, self
+
+        def __getattr__(self, _name):  # row, column, label, operator...
+            return lambda *a, **k: self
+
+        def __setattr__(self, name, value):
+            self.__dict__[name] = value
+
+    layout = Layout()
+    self = SimpleNamespace(layout=layout)
+    ui_panel.PS_PT_panel._draw(self, bpy.context)
+    seen = 0
+    for i, section in enumerate(param_panel.SECTIONS):
+        SCENE.ps_params.section = str(i)
+        layout.count = 0
+        param_panel.draw_all(layout, SCENE)
+        seen += layout.count - 2  # search box and section menu
+    assert seen == len(param_panel.HINTS) + 3 * 3, seen  # curves: 4 sliders
+    SCENE.ps_params.search = "leaf color"
+    layout.count = 0
+    param_panel.draw_all(layout, SCENE)
+    assert 1 < layout.count < 20, layout.count
+    SCENE.ps_params.search = ""
 
 
 def test_broken_plant_is_reported_once():

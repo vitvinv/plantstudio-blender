@@ -147,8 +147,8 @@ def _preset_category_items(self, context):
 
 
 def _params_from_user_preset(category, name):
-    """Load a saved preset: (params from defaults/species + knobs, base
-    species name, age)."""
+    """Load a saved preset: (params from defaults/species + knobs + edited
+    parameters, base species name, age, extra object properties)."""
     from .core.tdo_parser import AssetError
     from .wizard import (KNOB_DEFS, SHAPE_KNOB_DEFS, COLOR_KNOB_DEFS,
                          DEFAULT_TDO_NAME, apply_knobs_to_params)
@@ -181,8 +181,14 @@ def _params_from_user_preset(category, name):
     if base is None:
         base = _default_species()
     params = apply_knobs_to_params(base, knobs_ns)
+    extra = {}
+    if data.get("params"):
+        from .core.breeding import apply_values
+        apply_values(params, data["params"])
+        extra["ps_params"] = json.dumps(data["params"])
     # presets saved before 0.8 have no age
-    return params, base_name or "", int(data.get("day") or DEFAULT_DAY)
+    return (params, base_name or "", int(data.get("day") or DEFAULT_DAY),
+            extra)
 
 
 def _get_species(name):
@@ -207,8 +213,9 @@ def base_species_for_object(obj):
     return _get_species(obj.get("ps_base_species", obj["ps_species"]))
 
 
-def params_for_object(obj):
-    """A plant object's live params: its base plus its own wizard knobs."""
+def params_for_object(obj, own_params=True):
+    """A plant object's live params: its base, its wizard knobs, then what
+    was edited under All Parameters (unless own_params is off)."""
     from types import SimpleNamespace
     from .wizard import (load_knobs_from_params, load_knobs_from_obj,
                          apply_knobs_to_params)
@@ -216,7 +223,11 @@ def params_for_object(obj):
     knobs = SimpleNamespace()
     load_knobs_from_params(base, knobs)   # full wizard defaults
     load_knobs_from_obj(obj, knobs)       # this plant's stored overrides
-    return apply_knobs_to_params(base, knobs)
+    params = apply_knobs_to_params(base, knobs)
+    if own_params and obj.get("ps_params"):
+        from .core.breeding import apply_values
+        apply_values(params, json.loads(obj["ps_params"]))
+    return params
 
 
 class PS_OT_add_plant(Operator):
@@ -289,9 +300,9 @@ class PS_OT_load_preset(Operator):
                               "age", 0) or 0)
             return params, species.name, species.name, day or DEFAULT_DAY, {}
         if self.preset_name and self.preset_category:
-            params, base_name, day = _params_from_user_preset(
+            params, base_name, day, extra = _params_from_user_preset(
                 self.preset_category, self.preset_name)
-            return params, base_name, self.preset_name, day, {}
+            return params, base_name, self.preset_name, day, extra
         raise ValueError("no species or preset selected")
 
     def _breed_source(self):
@@ -326,7 +337,7 @@ class PS_OT_load_preset(Operator):
             pct = float(obj.get(PCT_PROP, pct_for_days(
                 int(obj["ps_day"]), int(obj.get("ps_maturity", 100)))))
             for key in ("ps_custom_params", "ps_custom_name", "ps_parents",
-                        "ps_strategy"):
+                        "ps_strategy", "ps_params"):
                 if key in obj:
                     del obj[key]
             obj["ps_species"] = name
@@ -405,6 +416,8 @@ class PS_OT_save_preset(Operator):
             "day": int(obj.get("ps_day", DEFAULT_DAY)),
             "knobs": _knobs_to_dict(knobs),
         }
+        if obj.get("ps_params"):
+            preset["params"] = json.loads(obj["ps_params"])
         cat_dir = os.path.join(USER_PRESETS_DIR, category)
         os.makedirs(cat_dir, exist_ok=True)
         path = os.path.join(cat_dir, f"{name}.json")
@@ -469,6 +482,48 @@ class PS_OT_toggle_smooth(_SelectedPlantsOperator, Operator):
         for obj in targets:
             obj["ps_smooth"] = smooth
             set_smooth(obj.data, smooth)
+        return {'FINISHED'}
+
+
+class PS_OT_growth_stages(_SelectedPlantsOperator, Operator):
+    bl_idname = "plantstudio.growth_stages"
+    bl_label = "Growth Stages in a Row"
+    bl_description = ("Copy the active plant at several ages, from young to "
+                      "full grown, in a row next to it")
+    count: IntProperty(name="Stages", default=5, min=2, max=20)
+
+    def execute(self, context):
+        from .animator import rebuild_plant_at_day
+        active = context.view_layer.objects.active
+        parent = active if _is_plant(active) else selected_plants(context)[0]
+        maturity = int(parent.get("ps_maturity", 100))
+        stages = []
+        source = parent
+        # oldest first: it has every part, and the younger copies then share
+        # its materials
+        for i in range(self.count, 0, -1):
+            day = max(1, round(maturity * i / self.count))
+            obj = source.copy()
+            obj.data = source.data.copy()
+            obj.animation_data_clear()  # a keyframed age would move it back
+            obj.constraints.clear()
+            obj.parent = None
+            obj.matrix_world = parent.matrix_world
+            obj.name = "{}_day_{}".format(plant_object_name(
+                str(parent["ps_species"]), int(parent["ps_seed"])), day)
+            obj["ps_day"] = day
+            obj["ps_built_day"] = -1
+            parent.users_collection[0].objects.link(obj)
+            try:
+                rebuild_plant_at_day(obj)
+            except Exception as e:
+                bpy.data.objects.remove(obj)
+                self.report({'ERROR'}, f"Cannot grow day {day}: {e}")
+                break
+            stages.insert(0, obj)
+            source = obj
+        _place_in_row(context, parent, stages)
+        self.report({'INFO'}, f"Made {len(stages)} growth stages")
         return {'FINISHED'}
 
 
@@ -645,7 +700,7 @@ def _is_plain_species(obj):
     name = obj["ps_species"]
     lib, _ = get_library()
     species = lib.get(name)
-    if (species is None or obj.get("ps_custom_params")
+    if (species is None or obj.get("ps_custom_params") or obj.get("ps_params")
             or obj.get("ps_base_species", name) != name):
         return False
     own = _knobs_to_dict(load_knobs_to_namespace(species))

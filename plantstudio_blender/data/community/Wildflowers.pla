@@ -1793,7 +1793,7 @@ Bud petals are radially arranged [kFlowerBudPetalsAreRadiallyArrangedFemale] =tr
 Angle between bud petals and main stem [kFlowerBudFemaleObject3DPullbackAngle] =0.0
 ; ------------------------- end PlantStudio plant dandelion <v2.0>
 
-[thistle 2] start PlantStudio plant <v2.0>
+[dry thistle] start PlantStudio plant <v2.0>
 ; ------------------------- General parameters
 Number of segments to draw to create curved line [kGeneralLineDivisions] =3
 Random sway in drawing angles [kGeneralRandomSway] =0.0
@@ -3395,7 +3395,7 @@ Bud petals are radially arranged [kFlowerBudPetalsAreRadiallyArrangedFemale] =tr
 Angle between bud petals and main stem [kFlowerBudFemaleObject3DPullbackAngle] =0.0
 ; ------------------------- end PlantStudio plant thistle <v2.0>
 
-[violet 2] start PlantStudio plant <v2.0>
+[large violet] start PlantStudio plant <v2.0>
 ; ------------------------- General parameters
 Number of segments to draw to create curved line [kGeneralLineDivisions] =9
 Random sway in drawing angles [kGeneralRandomSway] =0.0

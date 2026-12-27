@@ -160,6 +160,8 @@ def _tdo_container(params, access):
                 from .params import TdoParams
                 obj.tdoParams = TdoParams()
             return obj.tdoParams
+        if base == "pSeedlingLeaf":
+            first = "seedlingTdoParams"  # both leaf kinds say "leafTdoParams"
         container = getattr(params, first, None)
         if container is None:
             from .params import TdoParams
@@ -409,7 +411,8 @@ def _breed_field(breeder, offspring, params_a, params_b, entry, section_index):
 
 # ── custom-params serialization ({access: value} dicts) ──
 
-def _canonical_value(entry, value):
+def canonical_value(entry, value):
+    """A parameter's value in the form it is saved in (JSON-safe)."""
     ftype = entry["type"]
     if value is None:
         return None
@@ -441,17 +444,21 @@ def _canonical_value(entry, value):
     return value
 
 
+_ROTATIONS = ("pGeneral.xRotation", "pGeneral.yRotation", "pGeneral.zRotation")
+
+
 def params_to_dict(params):
     """All registered parameter values as {access: value} (JSON-safe).
 
-    Plant-level state entries (age/rotations/position — accesses without a
-    'p' section prefix) are excluded: they are plant state, not breedable
-    parameters (the original restores the age after breeding anyway)."""
-    result = {}
+    Plant-level state entries (age/position — accesses without a 'p' section
+    prefix) are excluded: they are plant state, not breedable parameters.
+    The species' saved rotation is kept, because it is drawn."""
+    result = {key: float(getattr(params.pGeneral, key.split(".")[1], 0.0))
+              for key in _ROTATIONS}
     for entry in registry_by_id().values():
         if not entry["access"].startswith("p"):
             continue
-        value = _canonical_value(entry, get_value(params, entry))
+        value = canonical_value(entry, get_value(params, entry))
         if value is not None:
             result[entry["access"]] = value
     return result
@@ -460,9 +467,23 @@ def params_to_dict(params):
 def params_from_dict(data):
     """Rebuild params from a {access: value} dict (defaults underneath)."""
     from .defaults import make_default_params
+    data = data or {}
     params = make_default_params()
+    # written before 0.8: no rotation, and the seedling leaf entries are
+    # copies of the main leaf's. Skip those, so old breeds keep their look.
+    if _ROTATIONS[0] not in data:
+        data = {access: value for access, value in data.items()
+                if not access.startswith("pSeedlingLeaf.leafTdoParams.")}
+    return apply_values(params, data)
+
+
+def apply_values(params, data):
+    """Write {access: value} into params; returns params, normalized."""
     by_access = {e["access"]: e for e in registry_by_id().values()}
-    for access, value in (data or {}).items():
+    for access, value in data.items():
+        if access in _ROTATIONS:
+            setattr(params.pGeneral, access.split(".")[1], float(value))
+            continue
         entry = by_access.get(access)
         if entry is None:
             continue

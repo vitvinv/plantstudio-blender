@@ -3684,7 +3684,7 @@ start posing change
 end posing change
 ; ------------------------- end PlantStudio plant Fuchsia1 <v2.0>
 
-[violet 3] start PlantStudio plant <v2.0>
+[African violet] start PlantStudio plant <v2.0>
 ; ------------------------- General parameters
 Number of segments to draw to create curved line [kGeneralLineDivisions] =3
 Random sway in drawing angles [kGeneralRandomSway] =0.0

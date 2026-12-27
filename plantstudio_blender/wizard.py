@@ -24,6 +24,8 @@ from bpy.props import (FloatProperty, IntProperty, BoolProperty,
 
 from types import SimpleNamespace
 
+from .core.param_sections import HINTS, id_for_path
+
 # ── knob definitions:
 # (prop name, param path, label, min, max, default, step)
 # steps: 0=Meristems 1=Internodes 2=Leaves 3=Compound leaves
@@ -227,15 +229,20 @@ def _knobs_match_last_applied(obj, knobs):
     return True
 
 
-def _number_property(prop_name, _path, label, lo, hi, default, _step):
+def _hint(path):
+    """The original's explanation of a parameter, for the tooltip."""
+    return HINTS[id_for_path(path)]
+
+
+def _number_property(prop_name, path, label, lo, hi, default, _step):
+    common = {"name": label, "description": _hint(path),
+              "update": _knob_update}
     if prop_name in _BOOL_KNOBS:
-        return BoolProperty(name=label, default=bool(default),
-                            update=_knob_update)
+        return BoolProperty(default=bool(default), **common)
     if prop_name in _INT_KNOBS:
-        return IntProperty(name=label, min=int(lo), max=int(hi),
-                           default=int(default), update=_knob_update)
-    return FloatProperty(name=label, min=lo, max=hi, default=default,
-                         update=_knob_update)
+        return IntProperty(min=int(lo), max=int(hi), default=int(default),
+                           **common)
+    return FloatProperty(min=lo, max=hi, default=default, **common)
 
 
 class PSWizardKnobs(PropertyGroup):
@@ -243,13 +250,16 @@ class PSWizardKnobs(PropertyGroup):
 
     __annotations__ = {
         **{defn[0]: _number_property(*defn) for defn in KNOB_DEFS},
-        **{pn: EnumProperty(name=label, items=_tdo_name_items,
+        **{pn: EnumProperty(name=label, description=_hint(path),
+                            items=_tdo_name_items,
                             default=_tdo_default_index(), update=_knob_update)
-           for pn, _path, label, _step in SHAPE_KNOB_DEFS},
-        **{pn: FloatVectorProperty(name=label, subtype='COLOR', size=3,
+           for pn, path, label, _step in SHAPE_KNOB_DEFS},
+        **{pn: FloatVectorProperty(name=label,
+                                   description=_hint(path),
+                                   subtype='COLOR_GAMMA', size=3,
                                    min=0.0, max=1.0, default=(0.2, 0.6, 0.3),
                                    update=_knob_update)
-           for pn, _path, label, _step in COLOR_KNOB_DEFS},
+           for pn, path, label, _step in COLOR_KNOB_DEFS},
     }
 
 

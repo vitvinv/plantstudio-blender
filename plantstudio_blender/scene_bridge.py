@@ -14,6 +14,8 @@ from .core.turtle import MeshTurtle
 from .core.draw import draw_plant, PART_NAMES
 
 COLLECTION_NAME = "PlantStudio Plants"
+BACK_NODE = "PlantStudio Back"  # shader of the back side in our materials
+STEM_SIDES = 3  # the lightest stem; each plant can have more
 
 
 def is_plant(obj):
@@ -57,35 +59,129 @@ def ensure_collection(name):
     return coll
 
 
+def _raw_rgba(color):
+    return tuple(float(c) / 255.0 for c in color[:3]) + (1.0,)
+
+
 def color_to_rgba(color, alpha=1.0):
-    """PlantStudio 0-255 color -> (r, g, b, a) 0-1."""
-    r, g, b = (float(c) / 255.0 for c in color[:3])
-    return (r, g, b, alpha)
+    """PlantStudio 0-255 screen color -> the linear (r, g, b, a) shaders use."""
+    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+                 for c in _raw_rgba(color)[:3]) + (alpha,)
 
 
-def _base_color(mat):
-    """The Principled BSDF Base Color socket of a material, or None."""
+def _base_color(mat, node="Principled BSDF"):
+    """The Base Color socket of a material's shader node, or None."""
     if mat is None or mat.node_tree is None:
         return None
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf = mat.node_tree.nodes.get(node)
     return bsdf.inputs["Base Color"] if bsdf is not None else None
 
 
-def make_material(name, color):
-    """Create a Blender material from a PlantStudio color."""
+def _shows(socket, rgba):
+    return all(abs(a - b) < 1e-4 for a, b in zip(socket.default_value, rgba))
+
+
+def _set_color(socket, color):
+    if not _shows(socket, color_to_rgba(color)):  # writing re-renders
+        socket.default_value = color_to_rgba(color)
+
+
+def _add_back(mat, color):
+    """Give the back of the faces its own shader.
+
+    Two shaders and not one with mixed colors: glTF export reads a plain Base
+    Color only. It must find the front one, and which shader Blender exports
+    depends on its version: the first node (4.x) or the mix's last input
+    (5.x). So the front is both, and the mix factor is 1 on the front.
+    """
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    front, output = nodes["Principled BSDF"], nodes["Material Output"]
+    back = nodes.new("ShaderNodeBsdfPrincipled")
+    back.name = back.label = BACK_NODE
+    back.inputs["Base Color"].default_value = color_to_rgba(color)
+    back.inputs["Roughness"].default_value = \
+        front.inputs["Roughness"].default_value
+    side = nodes.new("ShaderNodeNewGeometry")
+    is_front = nodes.new("ShaderNodeMath")
+    is_front.operation = 'SUBTRACT'
+    is_front.inputs[0].default_value = 1.0
+    mix = nodes.new("ShaderNodeMixShader")
+    links.new(side.outputs["Backfacing"], is_front.inputs[1])
+    links.new(is_front.outputs[0], mix.inputs[0])
+    links.new(back.outputs[0], mix.inputs[1])
+    links.new(front.outputs[0], mix.inputs[2])
+    links.new(mix.outputs[0], output.inputs["Surface"])
+    x, y = output.location
+    for node, at in ((side, (-780, 260)), (is_front, (-590, 260)),
+                     (mix, (-190, 60)), (front, (-520, 60)),
+                     (back, (-520, -400))):
+        node.location = (x + at[0], y + at[1])
+
+
+def make_material(name, color, back):
+    """Create a Blender material from PlantStudio front and back colors."""
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     socket = _base_color(mat)
     if socket is not None:
         socket.default_value = color_to_rgba(color)
         socket.node.inputs["Roughness"].default_value = 0.6
+        if back != color:
+            _add_back(mat, back)
     return mat
 
 
-def _sync_materials(obj, mesh, part_ids, colors):
+def _recolor(mat, old, new):
+    """Move a material from its old (front, back) colors to new ones. A side
+    the user restyled keeps the user's color."""
+    front, back = _base_color(mat), _base_color(mat, BACK_NODE)
+    if front is None or mat.library:
+        return
+    # raw: a washed out color of 0.7 and older
+    ours = (_shows(front, color_to_rgba(old[0]))
+            or _shows(front, _raw_rgba(old[0])))
+    if ours:
+        _set_color(front, new[0])
+    if back is not None:
+        if _shows(back, color_to_rgba(old[1])):
+            _set_color(back, new[1])
+    elif ours and new[0] != new[1] and len(mat.node_tree.nodes) == 2:
+        _add_back(mat, new[1])
+
+
+def _old_slots(mesh):
+    """{"R_G_B": slot} of a plant made by 0.7 or older: one material per
+    color, named "<plant>_mat_R_G_B"."""
+    return {mat.name.rsplit("_mat_", 1)[1].split(".")[0]: i
+            for i, mat in enumerate(mesh.materials)
+            if mat is not None and "_mat_" in mat.name}
+
+
+def upgrade_old_plants():
+    """Bring plants of older versions up to date without redrawing them:
+    their material colors were washed out, they had no Stem sides setting."""
+    for obj in bpy.data.objects:
+        if not is_plant(obj) or obj.library:
+            continue
+        if "ps_stem_sides" not in obj:
+            set_stem_sides(obj, STEM_SIDES)
+            obj["ps_built_sides"] = STEM_SIDES
+        slots = json.loads(obj.get("ps_slots") or "{}")
+        colors = [(entry[0], entry[1]) for entry in slots.values()] or [
+            (i, name.split("_")) for name, i in _old_slots(obj.data).items()]
+        for index, color in colors:
+            if index >= len(obj.data.materials):
+                continue
+            mat = obj.data.materials[index]
+            socket = None if mat is None or mat.library else _base_color(mat)
+            if socket is not None and _shows(socket, _raw_rgba(color)):
+                _set_color(socket, color)
+
+
+def _sync_materials(obj, mesh, buffer):
     """One material slot per plant part ("leaf", "petiole", ...).
 
-    obj["ps_slots"] maps part -> [slot index, plant color]. A slot is made
+    obj["ps_slots"] maps part -> [slot index, color, back color]. A slot is made
     once and then belongs to the user: whatever material they assign or edit
     survives rebuilds. When the plant's own color for a part changes (unripe
     fruit knob), it reaches the material only while that still has the old
@@ -95,28 +191,24 @@ def _sync_materials(obj, mesh, part_ids, colors):
     """
     stored = obj.get("ps_slots")
     slots = json.loads(stored) if stored else {}
-    legacy = {}
-    if not slots:  # made by 0.7 and older: one slot per color, "<name>_mat_R_G_B"
-        for i, mat in enumerate(mesh.materials):
-            if mat is not None and "_mat_" in mat.name:
-                legacy[mat.name.rsplit("_mat_", 1)[1].split(".")[0]] = i
-    part_colors = dict(zip(part_ids, colors))  # a part has a single color
+    legacy = {} if slots else _old_slots(mesh)
+    part_ids = buffer.face_part_ids
+    # a part has a single color
+    part_colors = dict(zip(part_ids, buffer.face_colors))
     for part_id, color in part_colors.items():
         part = PART_NAMES.get(part_id, "plant")
         color = [int(c) for c in color[:3]]
-        index, old_color = slots.get(part, (None, None))
+        back = [int(c) for c in buffer.back_colors.get(part_id, color)[:3]]
+        index, *old = slots.get(part, (None, color))
         if index is None:
             index = legacy.get("_".join(map(str, color)))
         if index is None or index >= len(mesh.materials):
-            mesh.materials.append(make_material(f"{obj.name} {part}", color))
+            mesh.materials.append(
+                make_material(f"{obj.name} {part}", color, back))
             index = len(mesh.materials) - 1
-        elif old_color is not None and old_color != color:
-            socket = _base_color(mesh.materials[index])
-            if socket is not None and all(
-                    abs(a - b) < 1e-4 for a, b in
-                    zip(socket.default_value, color_to_rgba(old_color))):
-                socket.default_value = color_to_rgba(color)
-        slots[part] = [index, color]
+        else:  # before 0.8 there was no back color: it looked like the front
+            _recolor(mesh.materials[index], (old[0], old[-1]), (color, back))
+        slots[part] = [index, color, back]
     if slots:
         obj["ps_slots"] = json.dumps(slots)
     # an empty write into foreach_set corrupts mesh memory (crash on undo)
@@ -136,9 +228,17 @@ def orient_vertices(vertices):
     return [(-z, y, x) for (x, y, z) in vertices]
 
 
-def _draw_to_buffer(plant):
+def set_stem_sides(obj, sides):
+    obj["ps_stem_sides"] = sides
+    obj.id_properties_ui("ps_stem_sides").update(
+        min=3, max=20, description="Sides of every stem. More sides are "
+                                   "rounder and make a heavier mesh")
+
+
+def _draw_to_buffer(plant, stem_sides):
     buffer = MeshBuffer()
     turtle = MeshTurtle(buffer)
+    turtle.stemSides = max(3, min(20, int(stem_sides)))
     turtle.setScale_pixelsPerMm(0.001)  # mm -> meters
     draw_plant(plant, turtle)
     return buffer
@@ -161,12 +261,12 @@ def _fill_mesh(obj, mesh, buffer):
         if obj.get("ps_smooth"):
             set_smooth(mesh, True)
     mesh.update()
-    _sync_materials(obj, mesh, buffer.face_part_ids, buffer.face_colors)
+    _sync_materials(obj, mesh, buffer)
 
 
 def build_mesh_object(plant, name):
     """Build a bpy mesh object from a grown plant."""
-    buffer = _draw_to_buffer(plant)
+    buffer = _draw_to_buffer(plant, STEM_SIDES)
     mesh = bpy.data.meshes.new(name)
     if not buffer.faces:
         mesh.use_fake_user = True
@@ -198,6 +298,8 @@ def build_plant_object(species, seed, day, collection, tdo_library):
     # ps_day/ps_seed/ps_pct (possibly keyframed/animated) differ from these
     obj["ps_built_day"] = day
     obj["ps_built_seed"] = seed
+    set_stem_sides(obj, STEM_SIDES)
+    obj["ps_built_sides"] = STEM_SIDES
     collection.objects.link(obj)
     return obj
 
@@ -256,7 +358,7 @@ def rebuild_plant_mesh(obj, plant):
     """
     # draw BEFORE clearing: a rebuild that raises mid-draw must leave the
     # previous (correct) mesh, not an empty (vanished) plant
-    buffer = _draw_to_buffer(plant)
+    buffer = _draw_to_buffer(plant, obj.get("ps_stem_sides", STEM_SIDES))
     mesh = obj.data
     fresh = mesh is None or mesh.users != 1  # shared/missing data: swap path
     if fresh:

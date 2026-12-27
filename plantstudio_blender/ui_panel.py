@@ -3,7 +3,7 @@
 Layout:
   - Add Plant menu: species, saved presets, saved breeds, a default plant
   - Selected plant: age, growth % and seed (keyable), then collapsible
-    wizard sections
+    wizard sections, growth curves and the list of all parameters
   - Breeder and Export, collapsed
 
 Plants are picked in the viewport or Outliner (active object) — no separate
@@ -280,6 +280,7 @@ class PS_PT_panel(Panel):
             self.layout.label(text=f"PlantStudio-Blender error: {e}", icon='ERROR')
 
     def _draw(self, context):
+        from . import param_panel
         from .wizard import knobs_for_step, STEP_NAMES, placement_enabled
 
         layout = self.layout
@@ -320,9 +321,12 @@ class PS_PT_panel(Panel):
         col = box.column(align=True)
         col.menu("PS_MT_apply", icon='FILE_FOLDER')
         col.operator("plantstudio.save_preset", icon='FILE_TICK')
+        col.operator("plantstudio.growth_stages", icon='NLA')
         smooth = bool(obj.get("ps_smooth"))
         col.operator("plantstudio.toggle_smooth", depress=smooth,
                      icon='CHECKBOX_HLT' if smooth else 'CHECKBOX_DEHLT')
+        if "ps_stem_sides" in obj:
+            col.prop(obj, '["ps_stem_sides"]', text="Stem sides")
         col.operator("plantstudio.convert_to_mesh", icon='MESH_DATA')
         if any(is_growth_animated(p) for p in plants()):
             note = box.box()
@@ -341,6 +345,16 @@ class PS_PT_panel(Panel):
                 col = body.column(align=True)
                 for defn in knobs_for_step(s):
                     col.prop(knobs, defn[0])
+
+        body = _section(layout, "ps_curves", "Growth curves", 'FCURVE')
+        if body:
+            for pid, title in param_panel.CURVES:
+                if pid != "kFruitSCurve" or can_repro:
+                    body.label(text=title)
+                    param_panel.draw_curve(body, context.scene, pid)
+        body = _section(layout, "ps_all_params", "All parameters", 'PRESET')
+        if body:
+            param_panel.draw_all(body, context.scene)
 
         # ── Breeder ──
         breeder = context.scene.ps_breeder

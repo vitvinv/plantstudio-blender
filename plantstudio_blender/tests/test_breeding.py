@@ -27,6 +27,11 @@ def _species():
     return SpeciesLibrary(DATA_DIR)
 
 
+@pytest.fixture(scope="module")
+def lib():
+    return _species()
+
+
 def _two_species():
     """One Garden flower + one Strange breeder plant, by stable names."""
     lib = _species()
@@ -323,3 +328,55 @@ def test_bred_params_serialize_and_rebuild():
     # the rebuilt params grow to a plant with the same face count
     assert (_face_count(child, tdo_lib, 60)
             == _face_count(rebuilt, tdo_lib, 60))
+
+
+def _drawn(params):
+    from plantstudio_blender.core.draw import draw_plant
+    from plantstudio_blender.core.factory import create_plant
+    from plantstudio_blender.core.mesh_buffer import MeshBuffer
+    from plantstudio_blender.core.tdo_parser import TdoLibrary
+    from plantstudio_blender.core.turtle import MeshTurtle
+    from types import SimpleNamespace
+    tdos = TdoLibrary.from_file(os.path.join(DATA_DIR, "3D object library.tdo"))
+    points = []
+    for day in (5, 40):  # seedling leaves fall off early
+        plant = create_plant(SimpleNamespace(params=params, name="x"),
+                             seed=280, tdo_library=tdos)
+        plant.growTo(day)
+        buffer = MeshBuffer()
+        draw_plant(plant, MeshTurtle(buffer))
+        points.append((buffer.vertices, buffer.face_colors))
+    return points
+
+
+@pytest.mark.parametrize("name", ["daisy", "violet", "Daylily", "tomato",
+                                  "Fernhoutia minima"])
+def test_saved_params_draw_the_same_plant(lib, name):
+    params = lib.get(name).params
+    saved = json.loads(json.dumps(params_to_dict(params)))
+    assert _drawn(params_from_dict(saved)) == _drawn(params)
+
+
+def test_leaf_and_seedling_leaf_mutate_separately(lib):
+    parent = lib.get("daisy").params
+    names = [s["name"] for s in breeding.load_sections()]
+    for section, changed, same in (
+            ("Leaves", "leafTdoParams", "seedlingTdoParams"),
+            ("Seedling leaves", "seedlingTdoParams", "leafTdoParams")):
+        strategy = PdBreedingStrategy()
+        strategy.mutationStrengths = [0] * len(strategy.mutationStrengths)
+        strategy.mutationStrengths[names.index(section)] = 100
+        rng = PdRandom()
+        rng.setSeed(280)
+        child = breed(parent, None, strategy, rng)
+        size = lambda p, part: getattr(p, part).scaleAtFullSize  # noqa: E731
+        assert size(child, changed) != size(parent, changed), section
+        assert size(child, same) == size(parent, same), section
+
+
+def test_breeds_saved_before_rotation_keep_their_seedling_leaf(lib):
+    data = params_to_dict(lib.get("daisy").params)
+    for key in [k for k in data if k.endswith("Rotation")]:
+        del data[key]
+    data["pSeedlingLeaf.leafTdoParams.scaleAtFullSize"] = 99.0
+    assert params_from_dict(data).seedlingTdoParams.scaleAtFullSize == 20.0

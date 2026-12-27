@@ -2,8 +2,8 @@
 
 import math
 
-# Radial quads per pipe. 3 gives a triangular cross-section (cheap); raise for
-# close-up/hero renders. add_pipe clamps to >= 3.
+# Sides of a stem unless the turtle says otherwise (MeshTurtle.stemSides).
+# 3 gives a triangular cross-section (cheap). add_pipe clamps to >= 3.
 PIPE_FACES = 3
 
 
@@ -14,6 +14,7 @@ class MeshBuffer:
         self.face_colors = []  # list of (r, g, b) 0-255 per face
         # per-face part tag (kExportPart* id or None), parallel to faces
         self.face_part_ids = []
+        self.back_colors = {}  # part id -> (r, g, b) of the faces' back side
         # part id applied to geometry emitted next (set by draw primitives)
         self.current_part_id = None
         # Diagnostic records are deliberately lightweight and remain available
@@ -27,6 +28,7 @@ class MeshBuffer:
         self.faces = []
         self.face_colors = []
         self.face_part_ids = []
+        self.back_colors = {}
         self.current_part_id = None
         self.pipe_records = []
         self.triangle_set_records = []

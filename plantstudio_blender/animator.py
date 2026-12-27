@@ -14,7 +14,8 @@ import sys
 
 import bpy
 
-from .scene_bridge import is_plant as _is_plant, plants as _plants
+from .scene_bridge import (STEM_SIDES, is_plant as _is_plant,
+                           plants as _plants, upgrade_old_plants)
 
 try:
     _persistent = bpy.app.handlers.persistent
@@ -63,6 +64,14 @@ def is_growth_animated(obj):
     return any(f.data_path in _GROWTH_PATHS for f in action_fcurves(obj))
 
 
+def _is_stale(obj, day):
+    """True when the mesh was built from another age, seed or stem shape."""
+    sides = obj.get("ps_stem_sides", STEM_SIDES)
+    return (int(obj.get("ps_built_day", -2)) != day
+            or int(obj.get("ps_built_seed", -2)) != int(obj.get("ps_seed", -1))
+            or obj.get("ps_built_sides", STEM_SIDES) != sides)
+
+
 def reconcile_growth(obj):
     """Sync the day/pct pair, then rebuild if either moved.
 
@@ -75,13 +84,9 @@ def reconcile_growth(obj):
     """
     from .core.growth import PCT_PROP, pct_for_days, days_for_pct
     day = max(0, int(obj.get("ps_day", 0)))
-    seed = int(obj.get("ps_seed", -1))
     maturity = int(obj.get("ps_maturity", 0) or 0)
     if maturity <= 0:  # legacy object: no pct mirror, days-only staleness
-        if (int(obj.get("ps_built_day", -2)) != day
-                or seed != int(obj.get("ps_built_seed", -2))):
-            return rebuild_plant_at_day(obj)
-        return None
+        return rebuild_plant_at_day(obj) if _is_stale(obj, day) else None
     built_day = int(obj.get("ps_built_day", -2))
     if built_day < 0:  # knob edit / never built: just rebuild (old behavior)
         return rebuild_plant_at_day(obj)
@@ -100,10 +105,7 @@ def reconcile_growth(obj):
     else:
         # ps_day moved (or nothing moved) — mirror it into ps_pct
         obj[PCT_PROP] = pct_for_days(day, maturity)
-    if (int(obj.get("ps_built_day", -2)) != day
-            or seed != int(obj.get("ps_built_seed", -2))):
-        return rebuild_plant_at_day(obj)
-    return None
+    return rebuild_plant_at_day(obj) if _is_stale(obj, day) else None
 
 
 def rebuild_plant_at_day(obj):
@@ -141,6 +143,7 @@ def rebuild_plant_at_day(obj):
     obj[PCT_PROP] = pct_for_days(plant.age, obj["ps_maturity"])
     obj["ps_built_day"] = plant.age
     obj["ps_built_seed"] = seed
+    obj["ps_built_sides"] = obj.get("ps_stem_sides", STEM_SIDES)
     _poison.pop(obj.name, None)
     return obj
 
@@ -163,6 +166,12 @@ def refresh_stale_plants():
             reconcile_growth(obj)
         except Exception:
             _report_failed(obj)
+
+
+@_persistent
+def _upgrade_opened_file(_path=None, _=None):
+    """load_post handler, and a one-shot timer when the add-on is enabled."""
+    upgrade_old_plants()
 
 
 @_persistent

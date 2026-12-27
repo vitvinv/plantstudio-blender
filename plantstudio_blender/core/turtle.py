@@ -21,6 +21,7 @@ class MeshTurtle:
         self.currentColor = (100, 200, 100)
         self.currentLineWidth = 1.0
         self.lineDivisions = 3
+        self.stemSides = PIPE_FACES
         self._stroke_counter = 0
 
     def reset(self):
@@ -98,7 +99,7 @@ class MeshTurtle:
         self.mesh_buffer.add_pipe(
             (start.x, start.y, start.z),
             (end.x, end.y, end.z),
-            radius, radius, PIPE_FACES, self.currentColor,
+            radius, radius, self.stemSides, self.currentColor,
             cap_start=cap_start, cap_end=cap_end, part_id=partID,
             segment_index=segment_index, segment_count=segment_count,
             stroke_id=stroke_id)
@@ -118,7 +119,7 @@ class MeshTurtle:
             stroke_id=stroke_id)
 
     def drawTriangleSet(self, tdo_points, triangles, scale, color, part_id=None,
-                         part_key=None, lifecycle_stage=None):
+                         part_key=None, lifecycle_stage=None, back_color=None):
         """Draw a TDO mesh (points + 1-based triangle indices) transformed.
 
         Points are in mm × scale; the matrix position is in meters
@@ -151,6 +152,8 @@ class MeshTurtle:
         prev_part_id = buffer.current_part_id
         buffer.current_part_id = part_id
         color = tuple(color)
+        if back_color is not None:
+            buffer.back_colors[part_id] = tuple(back_color)
         # only points a triangle uses: unused ones would be loose vertices
         index = {i: buffer.add_point(*transformed[i - 1])
                  for i in dict.fromkeys(i for tri in triangles for i in tri)}
