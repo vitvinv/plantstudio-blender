@@ -49,7 +49,7 @@ KNOB_DEFS = [
     ("knob_petiole_wid", "pLeaf.petioleWidthAtOptimalBiomass_mm", "Petiole width", 0.1, 20, 1, 2),
     ("knob_petiole_angle", "pLeaf.petioleAngle", "Petiole angle", 0, 180, 40, 2),
     ("knob_leaf_biomass", "pLeaf.optimalBiomass_pctMPB", "Leaf biomass", 0.001, 30, 5, 2),
-    ("knob_leaf_scale", "pLeaf.leafTdoParams.scaleAtFullSize", "Leaf size", 0.001, 200, 20, 2),
+    ("knob_leaf_scale", "pLeaf.leafTdoParams.scaleAtFullSize", "Leaf size", 0, 200, 20, 2),
     ("knob_leaf_days", "pLeaf.maxDaysToGrow", "Leaf grow days", 1, 50, 10, 2),
     # ── Step 3: Compound leaves ──
     ("knob_leaflets", "pLeaf.compoundNumLeaflets", "Leaflets", 1, 30, 1, 3),

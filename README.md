@@ -111,6 +111,7 @@ plantstudio_blender/
 ├── scene_bridge.py     # mesh build, materials, collections
 ├── animator.py         # age/growth sync, frame-change handler
 ├── data/               # bundled .pla species + 3D object library (.tdo)
+│   └── community/      # user-made species from the PlantStudio Plant Exchange
 └── tests/
 tools/                  # validation and comparison scripts (not shipped)
 scripts/                # maintainer scripts (not shipped)
@@ -165,9 +166,9 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 |---|---|
 | Plant breeder (Breeding Room) | Present |
 | Wizard | Present (8 sections) |
-| Species libraries | Present (bundled `.pla` and `.tdo`) |
+| Species libraries | Present: the original library plus 71 user-made plants from the Plant Exchange |
 | Time series / animation | Present (keyframe age or growth %) |
-| External `.pla` import | Missing. Natural next step; it would unlock ~100 free `.pla` files. |
+| External `.pla` import | Missing. The plants from the official Plant Exchange are already bundled. |
 | 3D object (TDO) editor | Missing. Shape pickers only. |
 | Hints and help | Missing. The parameter hint strings could become tooltips. |
 | Plant statistics | Missing (low priority) |
@@ -176,4 +177,6 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 
 ## License
 
-GPL-3.0, see `LICENSE`. The original PlantStudio source (Delphi) is © Kurtz-Fernhout Software, used with permission / under its original freeware terms. The Python port and Blender addon are derivative works.
+GPL-3.0, see `LICENSE`. The [original PlantStudio source](https://github.com/pdfernhout/PlantStudio) (Delphi) is © Cynthia F. Kurtz and Paul D. Fernhout, released under GPL-3.0 or later. The Python port and Blender addon are derivative works.
+
+The species in `data/community/` come from the [PlantStudio Plant Exchange](https://www.kurtz-fernhout.com/PlantStudio/exchange.htm), where their authors placed them in the public domain.

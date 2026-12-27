@@ -37,12 +37,23 @@ def iter_embedded_tdos(params):
     yield from walk(params, 0)
 
 
+# How the species menu groups the library. The .pla files keep PlantStudio's
+# own names and contents; only the grouping the user sees is decided here.
+_GROUP_NAMES = {"Strange breeder plants": "Fantasy plants"}
+_SPECIES_GROUPS = {
+    "Daylily": "Garden flowers",
+    "rose": "Garden flowers",
+    "purple flower plant": "Garden flowers",
+    "flower to test all parts": None,  # not shown
+}
+
+
 class SpeciesLibrary:
     def __init__(self, data_dir):
         self.data_dir = data_dir
         self.species = []
         self._by_name = {}
-        self.categories = {}  # category name (pla file basename) -> [species]
+        self.categories = {}  # pla file -> [species], "community/..." for user-made
         self.embedded_tdos = {}  # TDO name -> embedded Tdo (first species wins)
         self.load()
 
@@ -55,8 +66,14 @@ class SpeciesLibrary:
             raise FileNotFoundError(
                 f"cannot load species library: data directory "
                 f"'{self.data_dir}' does not exist")
-        for path in sorted(glob.glob(os.path.join(self.data_dir, "*.pla"))):
-            category = os.path.splitext(os.path.basename(path))[0]
+        # community files last: where two species embed different 3D objects
+        # under one name, the original library's must keep winning
+        paths = (sorted(glob.glob(os.path.join(self.data_dir, "*.pla")))
+                 + sorted(glob.glob(os.path.join(self.data_dir, "community",
+                                                 "*.pla"))))
+        for path in paths:
+            category = os.path.splitext(
+                os.path.relpath(path, self.data_dir))[0].replace(os.sep, "/")
             try:
                 species = parse_pla_file(path)
                 # normalize each species so params read the same snake_case
@@ -80,9 +97,22 @@ class SpeciesLibrary:
     def names(self):
         return [s.name for s in self.species]
 
-    def names_by_category(self):
-        """Return {category: [species names]}."""
-        return {cat: [s.name for s in sps] for cat, sps in self.categories.items()}
+    def menu_groups(self):
+        """Return {menu group: sorted species names}, without the tutorial copies."""
+        groups = {}
+        for s in self.species:
+            if s.category.startswith("Tutorial"):
+                continue
+            group = s.category.rsplit("/", 1)[-1]
+            group = _SPECIES_GROUPS.get(s.name, _GROUP_NAMES.get(group, group))
+            if group:
+                groups.setdefault(group, set()).add(s.name)
+        # maiden grass ships in two files; one menu entry is enough
+        if "Grassy plants" in groups:
+            groups.get("Garden flowers", set()).difference_update(
+                groups["Grassy plants"])
+        return {g: sorted(names, key=str.lower)
+                for g, names in sorted(groups.items())}
 
     def embedded_tdo_names(self):
         """Names of species-embedded 3D objects (may exceed library names)."""

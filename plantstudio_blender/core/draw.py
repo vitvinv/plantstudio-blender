@@ -541,7 +541,7 @@ def _leaf_scale(leaf):
             f"leaf TDO params missing for species '{leaf.plant.name}' "
             f"(pLeaf.leafTdoParams is None)")
     scale_at_full = tdo.scaleAtFullSize
-    if not scale_at_full:
+    if scale_at_full is None:
         raise AssetError(
             f"leaf TDO scale missing for species '{leaf.plant.name}' "
             f"(pLeaf.leafTdoParams.scaleAtFullSize is {scale_at_full!r})")
@@ -551,6 +551,8 @@ def _leaf_scale(leaf):
 def _draw_leaflet(leaf, scale):
     """DrawLeafOrLeaflet port: TDO at scale with rotations + rotateZ(-64)."""
     from .tdo_parser import AssetError
+    if scale == 0:
+        return  # leafless species, e.g. baby's breath
     turtle = leaf.plant.turtle
     pLeaf = leaf.plant.pLeaf
     tdo = leaf.plant.params.leafTdoParams

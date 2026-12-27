@@ -31,10 +31,9 @@ _active_knob_source = None
 def _library_categories():
     try:
         lib, _ = get_library()
-        by_cat = lib.names_by_category() if lib else {}
+        return list(lib.menu_groups()) if lib else []
     except Exception:
-        by_cat = {}
-    return [c for c in by_cat if "tutorial" not in c.lower() and by_cat[c]]
+        return []
 
 
 def _user_categories():
@@ -55,8 +54,8 @@ def _category_entries(cat):
     entries = []
     try:
         lib, _ = get_library()
-        by_cat = lib.names_by_category() if lib else {}
-        entries += [(n, False) for n in by_cat.get(cat, [])[:100]]
+        groups = lib.menu_groups() if lib else {}
+        entries += [(n, False) for n in groups.get(cat, [])]
     except Exception:
         pass
     cat_dir = os.path.join(USER_PRESETS_DIR, cat)
