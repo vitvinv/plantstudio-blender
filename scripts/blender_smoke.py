@@ -29,22 +29,11 @@ import plantstudio_blender  # noqa: E402
 
 plantstudio_blender.register()
 from plantstudio_blender import (animator, operators, param_panel,  # noqa: E402
-                                 scene_bridge, ui_panel, wizard)
+                                 picker, scene_bridge, ui_panel, wizard)
 
 PS = bpy.ops.plantstudio
 SCENE = bpy.context.scene
 assert operators.USER_PRESETS_DIR.startswith(HOME), "would touch real presets"
-
-
-class FakeLayout:
-    """Hands menus real Blender operator properties, as layout.operator does."""
-
-    def __init__(self):
-        self.items = []
-
-    def operator(self, idname, **_kw):
-        self.items.append(bpy.types.WindowManager.operator_properties_last(idname))
-        return self.items[-1]
 
 
 def active():
@@ -89,16 +78,141 @@ def shape(obj):
     return (len(obj.data.vertices), len(obj.data.polygons))
 
 
-def test_menus_draw():
+class Row:
+    """One button: sets real operator properties, and remembers them (Blender
+    hands out the same properties object for every button)."""
+
+    def __init__(self, idname):
+        self.__dict__["op"] =             bpy.types.WindowManager.operator_properties_last(idname)
+
+    def __setattr__(self, name, value):
+        setattr(self.op, name, value)
+        self.__dict__[name] = value
+
+
+class FakeLayout:
+    def __init__(self):
+        self.rows = {}  # text -> Row
+        self.clicks = 0
+
+    def operator(self, idname, text="", **_kw):
+        self.rows[text] = Row(idname)
+        self.clicks += 1
+        return self.rows[text]
+
+    def menu(self, idname, **_kw):
+        assert hasattr(bpy.types, idname), f"{idname} is not registered"
+
+    def column(self, **_kw):
+        return self
+
+    grid_flow = box = row = column
+
+    def prop(self, *_args, **_kw):
+        pass
+
+    label = separator = template_icon = prop
+
+
+def load(group, name):
+    """Click a plant's row in the Add Plant menu."""
+    layout = FakeLayout()
+    picker._make_group_draw(group, False)(SimpleNamespace(layout=layout),
+                                          bpy.context)
+    op = layout.rows[name]
+    PS.load_preset(**{key: getattr(op, key) for key in (
+        "species_name", "preset_name", "preset_category", "breed_name")})
+    return active()
+
+
+def test_menus_and_gallery_draw():
     PS.save_preset(preset_name="mine", category="NEW", new_category="Cat")
     select(breed(active())[0])
     PS.save_preset(preset_name="kid", category="NEW")
-    for cat in ("Garden flowers", "Cat", ui_panel.BREEDS):
-        for apply in (False, True):
+    for apply in (False, True):
+        layout = FakeLayout()
+        picker._draw_menu(layout, apply)
+        assert layout.rows[picker.DEFAULT].apply == apply
+        for group, plants in picker.plant_groups().items():
             layout = FakeLayout()
-            ui_panel._make_category_draw(cat, apply)(
-                SimpleNamespace(layout=layout), bpy.context)
-            assert layout.items and all(i.apply == apply for i in layout.items)
+            picker.PS_OT_gallery.draw(SimpleNamespace(
+                layout=layout, group=group, apply=apply), bpy.context)
+            assert layout.clicks == len(plants)
+            assert layout.rows[" "].apply == apply
+    assert picker.welcome_picture(200)
+    assert load("Wildflowers", "thistle")["ps_species"] == "thistle"
+    assert load("Cat", "mine")["ps_species"] == "mine"
+    assert load(picker.BREEDS, "kid")["ps_custom_name"] == "kid"
+    PS.load_preset()
+    assert active()["ps_base_species"] == ""
+
+
+def test_icons_have_blenders_size_and_colour():
+    from plantstudio_blender import icons
+    themes = bpy.context.preferences.themes
+    size = 20
+    icons.free_pictures()
+    # Blender without a window has a ui_scale of 0
+    icons.bpy = SimpleNamespace(context=SimpleNamespace(
+        preferences=SimpleNamespace(
+            themes=themes, system=SimpleNamespace(ui_scale=1.25))))
+    try:
+        for name in ("dice", "stages", icons.OTHER_GROUP, *icons.STEPS,
+                     *icons.GROUPS.values()):
+            icons.icon(name)
+    finally:
+        icons.bpy = bpy
+    assert len(icons.STEPS) == len(wizard.STEP_NAMES)
+    text = themes[0].user_interface.wcol_tool.text
+    for picture in icons._icons.values():
+        assert tuple(picture.icon_size) == (size, size)
+        pixels = list(picture.icon_pixels_float)
+        assert abs(max(pixels[0::4]) - text[0] * max(pixels[3::4])) < 0.01
+        assert 0.1 < sum(pixels[3::4]) / size ** 2 < 0.5
+
+
+def test_menu_row_under_the_mouse():
+    names = picker.plant_groups()["Wildflowers"]
+    picker._menu = SimpleNamespace(unit=1, height=20, left=500, right=700)
+    try:
+        for scrolled in (0, 2):
+            picker._place_plants("Wildflowers", 400, 300, 900, scrolled)
+            for x, y, row in ((400, 399, 0), (800, 381, 0), (400, 379, 1)):
+                assert picker._plant_at(x, y) == (
+                    "Wildflowers", *names[row + scrolled])
+            assert picker._plant_at(600, 390) is None  # the first menu
+            assert picker._plant_at(290, 390) is None
+            assert picker._plant_at(
+                400, 399 - 20 * (len(names) - scrolled)) is None
+    finally:
+        picker._menu = None
+
+
+def test_every_plant_has_a_picture():
+    for group, plants in picker.plant_groups().items():
+        for name, prop in plants:
+            picture = picker._picture(group, name, prop)
+            assert tuple(picture.image_size) == (256, 256), name
+
+
+def test_saved_plant_pictures():
+    add("Daylily")
+    PS.save_preset(preset_name="mine", category="NEW", new_category="Cat")
+    path = os.path.join(operators.USER_PRESETS_DIR, "Cat", "mine.png")
+    assert picker._picture("Cat", "mine", "preset_name")
+    before = open(path, "rb").read()
+    set_knob(active(), "knob_leaf_scale", 200.0)
+    PS.save_preset(preset_name="mine", category="NEW", new_category="Cat")
+    os.utime(path, (1, 1))  # both saves can fall into one clock tick
+    assert picker._picture("Cat", "mine", "preset_name")
+    assert open(path, "rb").read() != before, "saved again, old picture"
+    # a file that can't be drawn has no picture, nothing worse
+    bad = os.path.join(operators.BREEDS_DIR, "bad.json")
+    with open(bad, "w") as f:
+        f.write("{")
+    with contextlib.redirect_stderr(io.StringIO()):
+        assert picker._picture(picker.BREEDS, "bad", "breed_name") is None
+    os.remove(bad)
 
 
 def test_saved_preset_loads():
@@ -256,7 +370,7 @@ def test_export_params_only_when_needed():
 
 
 def test_preset_named_like_a_species_stays_itself():
-    PS.add_plant()
+    PS.load_preset()
     PS.save_preset(preset_name="clover", category="NEW", new_category="Cat")
     PS.load_preset(species_name="", preset_name="clover", preset_category="Cat",
                    breed_name="")

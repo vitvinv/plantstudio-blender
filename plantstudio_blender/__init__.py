@@ -61,9 +61,10 @@ def _cancel_loaded_timers():
 
 
 def _free_loaded_pictures():
-    module = sys.modules.get(f"{__name__}.param_panel")
-    if module:
-        module.free_pictures()
+    for name in ("param_panel", "picker", "icons"):
+        module = sys.modules.get(f"{__name__}.{name}")
+        if module:
+            module.free_pictures()
 
 
 def _remove_scene_properties(bpy):
@@ -99,9 +100,8 @@ def register():
     _purge_submodules()
 
     from .ui_panel import (PSProperties, PSBreederProps, PS_PT_panel,
-                           PS_MT_presets, PS_MT_apply,
-                           register_category_menus, _depsgraph_load_active_knobs)
-    from .operators import (PS_OT_add_plant, PS_OT_load_preset,
+                           _depsgraph_load_active_knobs)
+    from .operators import (PS_OT_load_preset,
                             PS_OT_save_preset, PS_OT_random_seed,
                             PS_OT_toggle_smooth, PS_OT_convert_to_mesh,
                             PS_OT_growth_stages,
@@ -113,17 +113,20 @@ def register():
                            _upgrade_opened_file)
     from .wizard import PSWizardKnobs
     from .param_panel import PSParams
+    from .picker import (PS_MT_add, PS_MT_apply, PS_OT_gallery,
+                         PS_OT_watch_picture, register_group_menus)
 
     classes = [
         PSProperties,
         PSBreederProps,
         PSWizardKnobs,
         PSParams,
-        PS_MT_presets,
+        PS_MT_add,
         PS_MT_apply,
         PS_PT_panel,
-        PS_OT_add_plant,
         PS_OT_load_preset,
+        PS_OT_gallery,
+        PS_OT_watch_picture,
         PS_OT_save_preset,
         PS_OT_random_seed,
         PS_OT_toggle_smooth,
@@ -138,7 +141,7 @@ def register():
     ]
     for cls in classes:
         bpy.utils.register_class(cls)
-    register_category_menus()
+    register_group_menus()
     bpy.types.Scene.ps_props = bpy.props.PointerProperty(type=PSProperties)
     bpy.types.Scene.ps_wizard_knobs = bpy.props.PointerProperty(type=PSWizardKnobs)
     bpy.types.Scene.ps_params = bpy.props.PointerProperty(type=PSParams)

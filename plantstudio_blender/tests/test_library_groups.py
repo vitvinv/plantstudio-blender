@@ -1,5 +1,6 @@
 """The species menu groups, and the bundled Plant Exchange species."""
 
+import ast
 import os
 
 import pytest
@@ -26,6 +27,28 @@ def test_every_species_is_in_one_group():
     assert hidden == {"flower to test all parts"}
     assert not any("version" in g or "Tutorial" in g for g in groups)
     assert "Daylily" in groups["Garden flowers"]
+
+
+def test_every_species_has_a_picture():
+    # missing: run scripts/make_previews.py
+    shown = {n for names in LIB.menu_groups().values() for n in names}
+    pictures = {fn[:-4] for fn in os.listdir(os.path.join(DATA_DIR, "previews"))}
+    assert pictures == shown | {"Default plant"}
+
+
+def test_every_icon_is_drawn():
+    # missing: draw art/icons/<name>.svg and run scripts/make_icons.py
+    source = open(os.path.join(os.path.dirname(DATA_DIR), "icons.py"),
+                  encoding="utf-8").read()
+    names = {}
+    for node in ast.parse(source).body:  # the module itself needs Blender
+        if isinstance(node, ast.Assign) and node.targets[0].id.isupper():
+            names[node.targets[0].id] = ast.literal_eval(node.value)
+    used = {"dice", "stages", names["OTHER_GROUP"], *names["STEPS"],
+            *names["GROUPS"].values()}
+    assert set(names["GROUPS"]) <= set(LIB.menu_groups())
+    icons = {fn[:-4] for fn in os.listdir(os.path.join(DATA_DIR, "icons"))}
+    assert icons == used
 
 
 def test_community_names_are_free():

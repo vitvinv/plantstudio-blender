@@ -6,9 +6,13 @@
   <img src="assets/gifs/maiden_grass0000-0210_.gif" alt="Thin shrub growth animation" width="32%">
 </p>
 
-A Blender extension that brings [**PlantStudio Botanical Illustration Software**](https://www.kurtz-fernhout.com/summary_plantstudio.html) into Blender. Create, grow, and tweak herbaceous plants (wildflowers, grasses, vegetables, garden flowers, shrubs) with a real-time wizard, cross them in a breeder, and animate their growth.
+A Blender extension that brings [**PlantStudio Botanical Illustration Software**](https://www.kurtz-fernhout.com/summary_plantstudio.html) into Blender. It comes with 129 plants: wildflowers, grasses, vegetables, garden flowers, shrubs, and some that never existed. Grow them, reshape them with sliders, cross them in a breeder, and animate their growth.
 
-> Try the [original](https://www.kurtz-fernhout.com/download_new.html) or a WIP [browser version](https://plantstudio.com/plantstudio-js-alpha1/tests-interactive/Application-test.html) by Paul Fernhout & Synthia Kurtz.
+<p align="center">
+  <img src="assets/plants.png" alt="Eleven of the bundled plants in a row" width="100%">
+</p>
+
+> Try the [original](https://www.kurtz-fernhout.com/download_new.html) or a WIP [browser version](https://plantstudio.com/plantstudio-js-alpha1/tests-interactive/Application-test.html) by Paul Fernhout & Cynthia Kurtz.
 
 A fair warning: I'm not a programmer. I made this add-on with the help of a coding agent as a stylized plant-generation engine for my art project, and the agent wrote most of this Readme too. For now, my plan is to recreate PlantStudio as faithfully as possible in a modern environment, with a few quality-of-life improvements.
 
@@ -20,24 +24,32 @@ A fair warning: I'm not a programmer. I made this add-on with the help of a codi
 2. Drag the zip into the Blender window and click **Install**. (Or: Edit → Preferences → Add-ons → Install from Disk.)
 3. Make sure "PlantStudio-Blender" is enabled, then press **N** in the 3D viewport and open the *PlantStudio-Blender* tab.
 
-Tested on Blender 4.2 LTS and 5.x. No external Python packages.
+Needs Blender 4.2 or newer. Version 0.8.0 was tested on 4.5 LTS and 5.3. No external Python packages.
 
 ## Quick start
 
-1. **Add Plant** → pick a species, a saved preset or a breed. It appears at the 3D cursor.
+1. **Add Plant** → open a group and move the mouse over the names to see the plants. Click to add it at the 3D cursor.
 2. Select the plant in the viewport or Outliner. The panel now edits it.
 3. Drag **Age (days)** or **Growth (%)** to watch it grow. Change the seed for a different shape.
 4. Open a wizard section and tweak its sliders. The mesh rebuilds as you drag.
 5. **Save Preset** keeps your changes for next time.
 
+<p align="center">
+  <img src="assets/gallery.png" alt="Gallery View with the garden flowers" width="80%">
+</p>
+
 ## The panel
+
+<p align="center">
+  <img src="assets/panel.png" alt="A daylily and the PlantStudio-Blender panel in the 3D viewport" width="80%">
+</p>
 
 | Part | What it does |
 |---|---|
-| **Add Plant** | Adds a library species, one of your presets or breeds, or a plain default plant at the 3D cursor. |
-| **Selected plant** | Age, Growth (% of full) and Seed; the round arrow gives every selected plant a new random seed. |
-| **Apply to Selected** | Turns the selected plants into another species, preset or breed. They keep their place, growth, seed and animation. |
-| **Save Preset** | Saves the plant with its settings and age. |
+| **Add Plant** | Adds a library species, one of your presets or breeds, or a plain default plant at the 3D cursor. Move the mouse over the names to see their pictures. **Gallery View** shows a whole group at once: click a plant to add it. |
+| **Selected plant** | Age, Growth (% of full) and Seed; the dice gives every selected plant a new random seed. |
+| **Apply to Selected** | The same menu, but it turns the selected plants into the one you click. They keep their place, growth, seed and animation. |
+| **Save Preset** | Saves the plant with its settings and age. It shows up in **Add Plant** with its own picture. |
 | **Growth Stages in a Row** | Copies the active plant at several ages, from young to full grown, and lines the copies up next to it. Set the number of stages in the box that opens at the bottom left. |
 | **Smooth Shading** | Smooth or flat shading; it stays when the plant regrows. |
 | **Stem sides** | 3 to 20 sides per stem. The default 3 keeps the mesh light; more sides look rounder. |
@@ -50,9 +62,24 @@ Tested on Blender 4.2 LTS and 5.x. No external Python packages.
 
 Plants are ordinary Blender objects in the `PlantStudio Plants` collection. Delete them with **X**.
 
+<p align="center">
+  <img src="assets/seeds.png" alt="Seven wild pinks of different shapes" width="100%">
+  <br><sub>The same wild pink with seven different seeds</sub>
+</p>
+
+<p align="center">
+  <img src="assets/stages.png" alt="A phlox at eight ages, from seedling to full bloom" width="100%">
+  <br><sub>Growth Stages in a Row: a phlox at eight ages</sub>
+</p>
+
 ### Breeder
 
-Like the original Breeding Room. The active plant is parent A. Select a second plant to make it parent B; with no parent B, offspring are mutations of A.
+<p align="center">
+  <img src="assets/breeding.png" alt="A red tulip, an iris and their five offspring" width="100%">
+  <br><sub>A red tulip (left), an iris (right) and five of their offspring</sub>
+</p>
+
+This works like the original's Breeding Room. The active plant is parent A. Select a second plant to make it parent B; with no parent B, offspring are mutations of A.
 
 Set **Offspring** and **Breeding seed**, then press **Breed**. Offspring appear as `<parent>_breed_N` at the parent's age, in a row next to it (turn off **In a row** to get them at the 3D cursor). The seed goes up by one after each click, so clicking again gives new offspring. The same parents, seed, and count always give the same offspring. **Mutation %** scales how much they differ. **Advanced** sets mutation and parent weight per section, and saves or loads the strategy.
 
@@ -82,7 +109,7 @@ Presets and breeds live outside the add-on, so updating never wipes them.
 
 | What | Where |
 |---|---|
-| Presets | `~/.plantstudio/presets/<category>/<name>.json` |
+| Presets | `~/.plantstudio/presets/<category>/<name>.json`, with the picture next to it |
 | Breeds and strategies | `~/.plantstudio/breeds/` |
 | Exported configs | *Config export dir* in the panel, else `$PLANTSTUDIO_PLANTS_DIR`, else `~/.plantstudio/exports` |
 
@@ -100,6 +127,8 @@ The tests run without Blender. To check the add-on inside Blender itself (your s
 
 ```bash
 blender -b --factory-startup --python-exit-code 1 --python scripts/blender_smoke.py
+python scripts/make_previews.py   # redraw the species pictures (after adding species)
+python scripts/make_icons.py path/to/chrome   # after editing art/icons/*.svg
 ```
 
 <details>
@@ -117,17 +146,21 @@ plantstudio_blender/
 │   ├── factory.py      # create_plant() / grow_species()
 │   ├── breeding.py     # breeder: inherit() + strategy
 │   ├── param_sections.* # the original's parameter list with hints
+│   ├── thumbnail.py    # plant pictures for the menus (numpy)
 │   ├── rng.py          # deterministic LFSR matching the original
 │   └── ...             # math, growth %, species library, defaults
 ├── ui_panel.py         # N-panel
 ├── operators.py        # create, load, save, breed, render, export
+├── picker.py           # Add Plant menus, plant pictures
+├── icons.py            # the add-on's own icons
 ├── wizard.py           # sliders <-> parameters, live rebuild timer
 ├── param_panel.py      # all parameters, growth curves
 ├── scene_bridge.py     # mesh build, materials, collections
 ├── animator.py         # age/growth sync, frame-change handler
-├── data/               # bundled .pla species + 3D object library (.tdo)
+├── data/               # bundled .pla species, 3D object library (.tdo), pictures, icons
 │   └── community/      # user-made species from the PlantStudio Plant Exchange
 └── tests/
+art/icons/              # icon drawings, SVG (not shipped)
 tools/                  # validation and comparison scripts (not shipped)
 scripts/                # maintainer scripts (not shipped)
 ```

@@ -230,29 +230,51 @@ def params_for_object(obj, own_params=True):
     return params
 
 
-class PS_OT_add_plant(Operator):
-    bl_idname = "plantstudio.add_plant"
-    bl_label = "Default Plant"
-    bl_description = "Add a plain plant with PlantStudio's default settings"
-    # without a registered undo step, Ctrl+Z after creating plants can
-    # crash Blender (operator created data the undo stack doesn't know)
-    bl_options = {'REGISTER', 'UNDO'}
+def load_source(species_name="", preset_category="", preset_name="",
+                breed_name=""):
+    """What to grow: (params, base species, name, age, extra object
+    properties). Nothing named: PlantStudio's default plant."""
+    import copy
+    if breed_name:
+        return _breed_source(breed_name)
+    if species_name:
+        lib, _ = get_library()
+        species = lib.get(species_name)
+        if species is None:
+            raise ValueError(f"species '{species_name}' not found")
+        params = copy.deepcopy(species.params)
+        # the species' own saved drawing age (kStateAge), so a new plant
+        # looks like it does in the original PlantStudio
+        day = int(getattr(getattr(params, "pGeneral", None), "age", 0) or 0)
+        return params, species.name, species.name, day or DEFAULT_DAY, {}
+    if preset_name:
+        params, base_name, day, extra = _params_from_user_preset(
+            preset_category, preset_name)
+        return params, base_name, preset_name, day, extra
+    return _default_species().params, "", "plant", DEFAULT_DAY, {}
 
-    def execute(self, context):
-        from .core.defaults import make_default_params
-        params = make_default_params()
-        obj = _create_plant_object(params, "", _random_seed(), DEFAULT_DAY,
-                                   context, name="plant")
-        self.report({'INFO'}, f"Created {obj.name} from default settings "
-                              f"({len(obj.data.polygons)} faces)")
-        return {'FINISHED'}
+
+def _breed_source(breed_name):
+    from .core.breeding import params_from_dict
+    path = os.path.join(BREEDS_DIR, f"{_sanitize_name(breed_name)}.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    raw = data.get("params", {})
+    extra = {"ps_custom_params": json.dumps(raw),
+             "ps_custom_name": breed_name}
+    if data.get("parents"):
+        extra["ps_parents"] = data["parents"]
+    if data.get("strategy"):
+        extra["ps_strategy"] = json.dumps(data["strategy"])
+    return (params_from_dict(raw), "", breed_name,
+            int(data.get("day") or DEFAULT_DAY), extra)
 
 
 class PS_OT_load_preset(Operator):
     bl_idname = "plantstudio.load_preset"
     bl_label = "Add Plant"
     bl_options = {'REGISTER', 'UNDO'}
-    # strings, not enums: menus must be able to leave them empty
+    # at most one is set; none: PlantStudio's default plant
     species_name: StringProperty(name="Species", default="")
     preset_name: StringProperty(name="Preset", default="")
     preset_category: StringProperty(name="Preset category", default="")
@@ -260,17 +282,26 @@ class PS_OT_load_preset(Operator):
     apply: BoolProperty(
         name="Apply to selected", default=False, options={'SKIP_SAVE'},
         description="Change the selected plants instead of adding a new one")
+    # a menu row: its tooltip tells picker.py where the menu is
+    show_picture: BoolProperty(default=False, options={'SKIP_SAVE', 'HIDDEN'})
 
     @classmethod
     def description(cls, context, properties):
+        if properties.show_picture:
+            from .picker import show_picture
+            show_picture(context, properties)
         if properties.apply:
             return ("Turn the selected plants into this one. They keep their "
                     "place, growth, seed and animation")
         return "Add this plant at the 3D cursor"
 
     def execute(self, context):
+        from .picker import close_menu
+        close_menu()
         try:
-            params, base_name, name, day, extra = self._source()
+            params, base_name, name, day, extra = load_source(
+                self.species_name, self.preset_category, self.preset_name,
+                self.breed_name)
         except Exception as e:
             self.report({'ERROR'}, f"Cannot load plant: {e}")
             return {'CANCELLED'}
@@ -282,43 +313,6 @@ class PS_OT_load_preset(Operator):
             obj[key] = value
         self.report({'INFO'}, f"Added {name} (age {int(obj['ps_day'])})")
         return {'FINISHED'}
-
-    def _source(self):
-        """(params, base species, name, age, extra object properties)."""
-        import copy
-        if self.breed_name:
-            return self._breed_source()
-        if self.species_name:
-            lib, _ = get_library()
-            species = lib.get(self.species_name)
-            if species is None:
-                raise ValueError(f"species '{self.species_name}' not found")
-            params = copy.deepcopy(species.params)
-            # the species' own saved drawing age (kStateAge), so a new plant
-            # looks like it does in the original PlantStudio
-            day = int(getattr(getattr(params, "pGeneral", None),
-                              "age", 0) or 0)
-            return params, species.name, species.name, day or DEFAULT_DAY, {}
-        if self.preset_name and self.preset_category:
-            params, base_name, day, extra = _params_from_user_preset(
-                self.preset_category, self.preset_name)
-            return params, base_name, self.preset_name, day, extra
-        raise ValueError("no species or preset selected")
-
-    def _breed_source(self):
-        from .core.breeding import params_from_dict
-        path = os.path.join(BREEDS_DIR, f"{_sanitize_name(self.breed_name)}.json")
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        raw = data.get("params", {})
-        extra = {"ps_custom_params": json.dumps(raw),
-                 "ps_custom_name": self.breed_name}
-        if data.get("parents"):
-            extra["ps_parents"] = data["parents"]
-        if data.get("strategy"):
-            extra["ps_strategy"] = json.dumps(data["strategy"])
-        return (params_from_dict(raw), "", self.breed_name,
-                int(data.get("day") or DEFAULT_DAY), extra)
 
     def _apply(self, context, params, base_name, name, extra):
         from . import ui_panel
@@ -423,8 +417,8 @@ class PS_OT_save_preset(Operator):
         path = os.path.join(cat_dir, f"{name}.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(preset, f, indent=2)
-        from .ui_panel import ensure_category_menu
-        ensure_category_menu(category)
+        from .picker import register_group_menus
+        register_group_menus()
         self.report({'INFO'}, f"Saved preset '{name}' to category '{category}'")
         return {'FINISHED'}
 
@@ -444,6 +438,8 @@ class PS_OT_save_preset(Operator):
         path = os.path.join(BREEDS_DIR, f"{name}.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(breed, f, indent=2)
+        from .picker import register_group_menus
+        register_group_menus()
         self.report({'INFO'}, f"Saved breed '{name}' to {BREEDS_DIR}")
         return {'FINISHED'}
 

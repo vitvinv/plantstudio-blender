@@ -123,38 +123,38 @@ def last_tag(version: str) -> str | None:
 # Falls back to the commit log for versions without an entry here.
 FRIENDLY_CHANGES = {
     "0.8.0": [
-        "71 new plants made by PlantStudio users: iris, dandelion, fuchsia, "
-        "ferns, mistletoe, a yellow rose and many imaginary ones. The plant "
-        "menu is now sorted by type.",
-        "A shorter panel: everything except age, growth and seed is folded "
-        "away until you need it. Yes/no settings are checkboxes, counts are "
-        "whole numbers.",
-        "New plants appear at the 3D cursor. Apply to Selected turns the "
-        "plants you already placed into another species, keeping their place "
-        "and animation.",
-        "Colors are now as rich as in the original PlantStudio (they used to "
-        "look washed out), and leaves and petals can have a different color "
-        "on the back. Plants in your old files get the right colors too.",
+        "See plants before you add them. Move the mouse over the names in the "
+        "Add Plant menu and their pictures appear next to it. Gallery View "
+        "shows a whole group at once. Your own presets and breeds get "
+        "pictures too.",
+        "71 new plants, 129 in total. PlantStudio users made them and gave "
+        "them away: iris, dandelion, fuchsia, mistletoe, ferns, and plenty "
+        "of imaginary ones.",
+        "Colors match the original PlantStudio (they used to look washed "
+        "out). Leaves and petals can have a different color on the back.",
+        "A shorter panel. Age, growth and seed stay in view, and the rest is "
+        "folded into sections with their own icons.",
+        "Apply to Selected turns plants you have already placed into another "
+        "species, preset or breed. They keep their place, growth, seed and "
+        "animation.",
+        "Growth Stages in a Row copies a plant at several ages, from young "
+        "to full grown.",
         "All 340 working parameters of the original can be edited, with "
-        "search and the original's hints as tooltips.",
-        "Growth curves: choose when a plant, its leaves and its fruit grow "
-        "fast or slow.",
-        "Growth Stages in a Row: one click shows a plant at several ages, "
-        "side by side.",
-        "Stem sides: make stems rounder when you need it, up to 20 sides. "
-        "The default is still 3, so meshes stay light.",
-        "New buttons: random seed for all selected plants, Smooth Shading, "
-        "and Convert to Mesh for editing by hand.",
-        "Breeding: offspring line up next to their parent at the same age, "
-        "and every click gives new ones.",
-        "Your own materials now survive when a plant regrows: one material "
-        "per plant part.",
-        "Presets remember the plant's age. Loading presets and breeds from "
-        "the menu works again.",
-        "Bred plants no longer lose their tilt or mix up leaves and seedling "
-        "leaves. Paired leaflets and several stipules per leaf now work.",
-        "Plants rebuild 9-27% faster, and the panel tells you when a plant "
-        "can't be rebuilt.",
+        "search and the original's hints. There are growth curves too, and "
+        "you can make stems rounder (the default is still 3 sides, to keep "
+        "meshes light).",
+        "New buttons: random seed, Smooth Shading and Convert to Mesh. They "
+        "work on all selected plants.",
+        "Breeding: offspring line up next to their parent, and every click "
+        "gives new ones. Mutation % now changes the shape as well.",
+        "Fixes: presets and breeds load again, presets remember the plant's "
+        "age, bred plants keep their tilt, and your own materials stay when "
+        "a plant regrows. Plants also rebuild faster.",
+        "If you are updating: Load Preset and Create are now one Add Plant "
+        "menu, and new plants appear at the 3D cursor. Colors in your old "
+        "files are corrected when you open them. Some plants will look a "
+        "little different once they regrow, because paired leaflets and "
+        "stipules are now drawn like in the original.",
     ],
     "0.7.0": [
         "Render Growth Animation: plants now grow properly in rendered "
