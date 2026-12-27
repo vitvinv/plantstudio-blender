@@ -122,6 +122,27 @@ def last_tag(version: str) -> str | None:
 # so each release gets plain-language highlights instead of raw commit titles.
 # Falls back to the commit log for versions without an entry here.
 FRIENDLY_CHANGES = {
+    "0.8.0": [
+        "71 new plants made by PlantStudio users: iris, dandelion, fuchsia, "
+        "ferns, mistletoe, a yellow rose and many imaginary ones. The plant "
+        "menu is now sorted by type.",
+        "A shorter panel: everything except age, growth and seed is folded "
+        "away until you need it. Yes/no settings are checkboxes, counts are "
+        "whole numbers.",
+        "New plants appear at the 3D cursor. Apply to Selected turns the "
+        "plants you already placed into another species, keeping their place "
+        "and animation.",
+        "New buttons: random seed for all selected plants, Smooth Shading, "
+        "and Convert to Mesh for editing by hand.",
+        "Breeding: offspring line up next to their parent at the same age, "
+        "and every click gives new ones.",
+        "Your own materials now survive when a plant regrows: one material "
+        "per plant part.",
+        "Presets remember the plant's age. Loading presets and breeds from "
+        "the menu works again.",
+        "Plants rebuild 9-27% faster, and the panel tells you when a plant "
+        "can't be rebuilt.",
+    ],
     "0.7.0": [
         "Render Growth Animation: plants now grow properly in rendered "
         "animations, and Blender no longer crashes while rendering them.",

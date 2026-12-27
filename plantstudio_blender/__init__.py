@@ -7,12 +7,12 @@ modules are loaded only while the extension is registered.
 import sys
 
 
-PACKAGE_VERSION = "0.7.0"
+PACKAGE_VERSION = "0.8.0"
 
 bl_info = {
     "name": "PlantStudio-Blender",
     "author": "Kurtz-Fernhout Software (ported)",
-    "version": (0, 7, 0),
+    "version": (0, 8, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > PlantStudio-Blender",
     "description": "PlantStudio-Blender plant growth simulator with a live wizard and config export",
@@ -61,8 +61,7 @@ def _cancel_loaded_timers():
 
 
 def _remove_scene_properties(bpy):
-    for name in ("ps_props", "ps_wizard_knobs", "ps_plant_list",
-                 "ps_breeder"):
+    for name in ("ps_props", "ps_wizard_knobs", "ps_breeder"):
         try:
             delattr(bpy.types.Scene, name)
         except AttributeError:
@@ -93,10 +92,11 @@ def register():
     _purge_submodules()
 
     from .ui_panel import (PSProperties, PSBreederProps, PS_PT_panel,
-                           PS_MT_presets, PS_MT_breeds,
+                           PS_MT_presets, PS_MT_apply,
                            register_category_menus, _depsgraph_load_active_knobs)
     from .operators import (PS_OT_add_plant, PS_OT_load_preset,
-                            PS_OT_save_preset, PS_OT_regrow, PS_OT_step_day,
+                            PS_OT_save_preset, PS_OT_random_seed,
+                            PS_OT_toggle_smooth, PS_OT_convert_to_mesh,
                             PS_OT_render_growth, PS_OT_render_growth_cancelled,
                             PS_OT_export_plant_config, PS_OT_breed,
                             PS_OT_breed_strategy_save,
@@ -109,20 +109,21 @@ def register():
         PSBreederProps,
         PSWizardKnobs,
         PS_MT_presets,
-        PS_MT_breeds,
+        PS_MT_apply,
         PS_PT_panel,
         PS_OT_add_plant,
         PS_OT_load_preset,
         PS_OT_save_preset,
-        PS_OT_regrow,
-        PS_OT_step_day,
+        PS_OT_random_seed,
+        PS_OT_toggle_smooth,
+        PS_OT_convert_to_mesh,
         PS_OT_render_growth,
         PS_OT_render_growth_cancelled,
         PS_OT_export_plant_config,
         PS_OT_breed,
         PS_OT_breed_strategy_save,
         PS_OT_breed_strategy_load,
-    ]  # PS_OT_random_seed removed: seed now auto-rolls per new plant
+    ]
     for cls in classes:
         bpy.utils.register_class(cls)
     register_category_menus()

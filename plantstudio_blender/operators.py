@@ -2,6 +2,8 @@
 
 import os
 import json
+import random
+import re
 import shutil
 import subprocess
 import bpy
@@ -12,7 +14,8 @@ from .core.plant_library import SpeciesLibrary
 from .core.tdo_parser import TdoLibrary
 from .scene_bridge import (ensure_collection, build_plant_object,
                            COLLECTION_NAME, is_plant as _is_plant,
-                           plants as plant_objects)
+                           plant_object_name, plants as plant_objects,
+                           set_smooth)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 # presets are user data: keep them out of the addon folder so updating or
@@ -21,34 +24,16 @@ USER_PRESETS_DIR = os.path.join(os.path.expanduser("~"), ".plantstudio",
                                 "presets")
 BREEDS_DIR = os.path.join(os.path.expanduser("~"), ".plantstudio", "breeds")
 
-# seed for the next Create / Load Preset: a rolling random, so every new
-# plant gets a fresh look with no seed slider in the panel (per-plant seed
-# slider handles variation afterwards)
-_next_seed = None
+DEFAULT_DAY = 60  # age of a new plant whose source doesn't say
 
 
-def _next_random_seed():
-    import random
+def _random_seed():
     return random.randint(1, 9999)
-
-
-def _take_next_seed(context):
-    """Consume the pending random seed and roll the next one."""
-    global _next_seed
-    seed = _next_seed if _next_seed is not None else _next_random_seed()
-    _next_seed = _next_random_seed()
-    return seed
 
 
 # module-level cache: parsing 9 .pla files on every UI draw is slow
 _lib_cache = None
 _tdo_cache = None
-
-
-def clear_library_cache():
-    global _lib_cache, _tdo_cache
-    _lib_cache = None
-    _tdo_cache = None
 
 
 def get_library():
@@ -89,31 +74,41 @@ def _named_params(params, name):
     return n
 
 
-def _create_plant_object(params, base_species, seed, day, context, name=None):
-    """Grow + link a new plant from params; select it and sync the wizard."""
+def _create_plant_object(params, base_species, seed, day, context, name=None,
+                         select=True):
+    """Grow + link a new plant at the 3D cursor."""
     from .wizard import load_knobs_to_namespace, save_knobs_to_obj
     _, tdo_lib = get_library()
     coll = ensure_collection(COLLECTION_NAME)
     wrapped = _named_params(params, name or "plant")
     obj = build_plant_object(wrapped, seed, day, coll, tdo_lib)
+    obj.location = context.scene.cursor.location
     obj["ps_base_species"] = base_species
     # store the full knob set on the object so refreshes rebuild exactly
     # what was created (per-plant knobs, no global wizard state)
     save_knobs_to_obj(obj, load_knobs_to_namespace(params))
-    context.view_layer.objects.active = obj
-    obj.select_set(True)
+    if select:
+        for other in list(context.selected_objects):
+            other.select_set(False)
+        context.view_layer.objects.active = obj
+        obj.select_set(True)
     return obj
+
+
+def selected_plants(context):
+    """The selected plants, or the active one when nothing is selected."""
+    found = [o for o in context.selected_objects if _is_plant(o)]
+    active = context.view_layer.objects.active
+    return found or ([active] if _is_plant(active) else [])
 
 
 def _sanitize_name(name):
     """Make a name safe to use as a file/folder name."""
-    import re
     return re.sub(r'[\\/:*?"<>|]', "", str(name)).strip()
 
 
 def _plant_id(species, seed):
     """Canonical plant id: lowercase slug species + seed (e.g. daylily_280)."""
-    import re
     slug = re.sub(r'[^a-z0-9]+', '_', str(species).strip().lower()).strip('_')
     return f"{slug}_{int(seed):d}"
 
@@ -152,7 +147,8 @@ def _preset_category_items(self, context):
 
 
 def _params_from_user_preset(category, name):
-    """Load a saved preset json and rebuild params (defaults/species + knobs)."""
+    """Load a saved preset: (params from defaults/species + knobs, base
+    species name, age)."""
     from .core.tdo_parser import AssetError
     from .wizard import (KNOB_DEFS, SHAPE_KNOB_DEFS, COLOR_KNOB_DEFS,
                          DEFAULT_TDO_NAME, apply_knobs_to_params)
@@ -185,7 +181,8 @@ def _params_from_user_preset(category, name):
     if base is None:
         base = _default_species()
     params = apply_knobs_to_params(base, knobs_ns)
-    return params, base_name or ""
+    # presets saved before 0.8 have no age
+    return params, base_name or "", int(data.get("day") or DEFAULT_DAY)
 
 
 def _get_species(name):
@@ -224,18 +221,17 @@ def params_for_object(obj):
 
 class PS_OT_add_plant(Operator):
     bl_idname = "plantstudio.add_plant"
-    bl_label = "Create"
-    bl_description = "Create a new plant with PlantStudio's default settings"
+    bl_label = "Default Plant"
+    bl_description = "Add a plain plant with PlantStudio's default settings"
     # without a registered undo step, Ctrl+Z after creating plants can
     # crash Blender (operator created data the undo stack doesn't know)
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        props = context.scene.ps_props
         from .core.defaults import make_default_params
         params = make_default_params()
-        obj = _create_plant_object(params, "", _take_next_seed(context),
-                                   props.day, context, name="plant")
+        obj = _create_plant_object(params, "", _random_seed(), DEFAULT_DAY,
+                                   context, name="plant")
         self.report({'INFO'}, f"Created {obj.name} from default settings "
                               f"({len(obj.data.polygons)} faces)")
         return {'FINISHED'}
@@ -243,80 +239,116 @@ class PS_OT_add_plant(Operator):
 
 class PS_OT_load_preset(Operator):
     bl_idname = "plantstudio.load_preset"
-    bl_label = "Load Preset"
-    bl_description = "Create a plant from a species, a saved preset, or a saved breed"
+    bl_label = "Add Plant"
     bl_options = {'REGISTER', 'UNDO'}
-    # a string, not an enum: menus must be able to leave it empty
+    # strings, not enums: menus must be able to leave them empty
     species_name: StringProperty(name="Species", default="")
     preset_name: StringProperty(name="Preset", default="")
     preset_category: StringProperty(name="Preset category", default="")
     breed_name: StringProperty(name="Breed", default="")
+    apply: BoolProperty(
+        name="Apply to selected", default=False, options={'SKIP_SAVE'},
+        description="Change the selected plants instead of adding a new one")
+
+    @classmethod
+    def description(cls, context, properties):
+        if properties.apply:
+            return ("Turn the selected plants into this one. They keep their "
+                    "place, growth, seed and animation")
+        return "Add this plant at the 3D cursor"
 
     def execute(self, context):
+        try:
+            params, base_name, name, day, extra = self._source()
+        except Exception as e:
+            self.report({'ERROR'}, f"Cannot load plant: {e}")
+            return {'CANCELLED'}
+        if self.apply:
+            return self._apply(context, params, base_name, name, extra)
+        obj = _create_plant_object(params, base_name, _random_seed(), day,
+                                   context, name=name)
+        for key, value in extra.items():
+            obj[key] = value
+        self.report({'INFO'}, f"Added {name} (age {int(obj['ps_day'])})")
+        return {'FINISHED'}
+
+    def _source(self):
+        """(params, base species, name, age, extra object properties)."""
         import copy
         if self.breed_name:
-            return self._load_breed(context)
-        day = context.scene.ps_props.day
+            return self._breed_source()
         if self.species_name:
-            # library species — non-empty species_name wins, so a stale
-            # preset_name/preset_category from a previous call can never
-            # hijack a species load.
             lib, _ = get_library()
             species = lib.get(self.species_name)
             if species is None:
-                self.report({'ERROR'}, f"Species '{self.species_name}' not found")
-                return {'CANCELLED'}
+                raise ValueError(f"species '{self.species_name}' not found")
             params = copy.deepcopy(species.params)
-            base_name = species.name
-            display = species.name
-            # Place at the species' own saved drawing age (kStateAge) so a
-            # fresh placement matches what the original PlantStudio shows
-            # for this plant; the age slider can still dial it afterwards.
-            saved_age = int(getattr(getattr(params, "pGeneral", None),
-                                    "age", 0) or 0)
-            if saved_age > 0:
-                day = saved_age
-        else:
-            # saved user preset (json with base species + knob deltas)
-            if not (self.preset_name and self.preset_category):
-                self.report({'ERROR'}, "No species or preset selected")
-                return {'CANCELLED'}
-            try:
-                params, base_name = _params_from_user_preset(
-                    self.preset_category, self.preset_name)
-            except Exception as e:
-                self.report({'ERROR'}, str(e))
-                return {'CANCELLED'}
-            display = self.preset_name
-        obj = _create_plant_object(params, base_name, _take_next_seed(context),
-                                   day, context, name=display)
-        self.report({'INFO'}, f"Created new plant from preset: {display} "
-                              f"(age {day})")
-        return {'FINISHED'}
+            # the species' own saved drawing age (kStateAge), so a new plant
+            # looks like it does in the original PlantStudio
+            day = int(getattr(getattr(params, "pGeneral", None),
+                              "age", 0) or 0)
+            return params, species.name, species.name, day or DEFAULT_DAY, {}
+        if self.preset_name and self.preset_category:
+            params, base_name, day = _params_from_user_preset(
+                self.preset_category, self.preset_name)
+            return params, base_name, self.preset_name, day, {}
+        raise ValueError("no species or preset selected")
 
-    def _load_breed(self, context):
+    def _breed_source(self):
         from .core.breeding import params_from_dict
         path = os.path.join(BREEDS_DIR, f"{_sanitize_name(self.breed_name)}.json")
-        if not os.path.exists(path):
-            self.report({'ERROR'}, f"Breed '{self.breed_name}' not found")
-            return {'CANCELLED'}
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            params = params_from_dict(data.get("params", {}))
-        except Exception as e:
-            self.report({'ERROR'}, f"Cannot load breed: {e}")
-            return {'CANCELLED'}
-        day = int(data.get("day") or context.scene.ps_props.day)
-        obj = _create_plant_object(params, "", _take_next_seed(context),
-                                   day, context, name=self.breed_name)
-        obj["ps_custom_params"] = json.dumps(data.get("params", {}))
-        obj["ps_custom_name"] = self.breed_name
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        raw = data.get("params", {})
+        extra = {"ps_custom_params": json.dumps(raw),
+                 "ps_custom_name": self.breed_name}
         if data.get("parents"):
-            obj["ps_parents"] = data["parents"]
+            extra["ps_parents"] = data["parents"]
         if data.get("strategy"):
-            obj["ps_strategy"] = json.dumps(data["strategy"])
-        self.report({'INFO'}, f"Created plant from breed: {self.breed_name}")
+            extra["ps_strategy"] = json.dumps(data["strategy"])
+        return (params_from_dict(raw), "", self.breed_name,
+                int(data.get("day") or DEFAULT_DAY), extra)
+
+    def _apply(self, context, params, base_name, name, extra):
+        from . import ui_panel
+        from .animator import _report_failed, rebuild_plant_at_day
+        from .core.growth import PCT_PROP, days_for_pct, pct_for_days
+        from .wizard import load_knobs_to_namespace, save_knobs_to_obj
+        targets = selected_plants(context)
+        if not targets:
+            self.report({'ERROR'}, "Select a PlantStudio plant")
+            return {'CANCELLED'}
+        maturity = int(params.pGeneral.ageAtMaturity)
+        failed = []
+        for obj in targets:
+            old_name = str(obj["ps_species"]).replace(" ", "_")
+            # same growth, not the same day: species mature at different ages
+            pct = float(obj.get(PCT_PROP, pct_for_days(
+                int(obj["ps_day"]), int(obj.get("ps_maturity", 100)))))
+            for key in ("ps_custom_params", "ps_custom_name", "ps_parents",
+                        "ps_strategy"):
+                if key in obj:
+                    del obj[key]
+            obj["ps_species"] = name
+            obj["ps_base_species"] = base_name
+            obj["ps_maturity"] = maturity
+            obj["ps_day"] = days_for_pct(pct, maturity)
+            save_knobs_to_obj(obj, load_knobs_to_namespace(params))
+            for key, value in extra.items():
+                obj[key] = value
+            # rename only names we gave ourselves ("Daylily_280.001")
+            if re.fullmatch(re.escape(old_name) + r"_\d+(\.\d+)?", obj.name):
+                obj.name = plant_object_name(name, int(obj["ps_seed"]))
+            try:
+                rebuild_plant_at_day(obj)
+            except Exception:
+                _report_failed(obj)
+                failed.append(obj.name)
+        ui_panel._active_knob_source = None  # reload the wizard sliders
+        if failed:
+            self.report({'ERROR'}, "Cannot rebuild: " + ", ".join(failed))
+        else:
+            self.report({'INFO'}, f"Applied {name} to {len(targets)} plant(s)")
         return {'FINISHED'}
 
 
@@ -370,6 +402,7 @@ class PS_OT_save_preset(Operator):
             "name": name,
             "category": category,
             "base_species": obj.get("ps_base_species", ""),
+            "day": int(obj.get("ps_day", DEFAULT_DAY)),
             "knobs": _knobs_to_dict(knobs),
         }
         cat_dir = os.path.join(USER_PRESETS_DIR, category)
@@ -392,7 +425,7 @@ class PS_OT_save_preset(Operator):
             if obj.get("ps_strategy") else None,
             # live params: wizard edits made after breeding are saved too
             "params": params_to_dict(params_for_object(obj)),
-            "day": int(obj.get("ps_day", 60)),
+            "day": int(obj.get("ps_day", DEFAULT_DAY)),
         }
         os.makedirs(BREEDS_DIR, exist_ok=True)
         path = os.path.join(BREEDS_DIR, f"{name}.json")
@@ -402,37 +435,67 @@ class PS_OT_save_preset(Operator):
         return {'FINISHED'}
 
 
-class PS_OT_regrow(Operator):
-    bl_idname = "plantstudio.regrow"
-    bl_label = "Grow To Age"
-    bl_description = "Rebuild the selected plant at its target day"
+class _SelectedPlantsOperator:
+    """Shared by the buttons that act on every selected plant."""
     bl_options = {'REGISTER', 'UNDO'}
 
+    @classmethod
+    def poll(cls, context):
+        return bool(selected_plants(context))
+
+
+class PS_OT_random_seed(_SelectedPlantsOperator, Operator):
+    bl_idname = "plantstudio.random_seed"
+    bl_label = "Random Seed"
+    bl_description = "Give every selected plant a new random seed"
+
     def execute(self, context):
-        obj = context.active_object
-        if not _is_plant(obj):
-            self.report({'ERROR'}, "Select a PlantStudio plant")
-            return {'CANCELLED'}
-        from .animator import rebuild_plant_at_day
-        rebuild_plant_at_day(obj)
-        self.report({'INFO'}, f"Regrew to day {int(obj['ps_day'])}")
+        from .animator import refresh_stale_plants
+        for obj in selected_plants(context):
+            obj["ps_seed"] = _random_seed()
+        refresh_stale_plants()
         return {'FINISHED'}
 
 
-class PS_OT_step_day(Operator):
-    bl_idname = "plantstudio.step_day"
-    bl_label = "Step Day"
-    bl_description = "Advance the selected plant by one day"
-    bl_options = {'REGISTER', 'UNDO'}
+class PS_OT_toggle_smooth(_SelectedPlantsOperator, Operator):
+    bl_idname = "plantstudio.toggle_smooth"
+    bl_label = "Smooth Shading"
+    bl_description = ("Smooth or flat shading for every selected plant. "
+                      "It stays when the plant regrows")
 
     def execute(self, context):
-        obj = context.active_object
-        if not _is_plant(obj):
-            self.report({'ERROR'}, "Select a PlantStudio plant")
-            return {'CANCELLED'}
-        obj["ps_day"] = int(obj["ps_day"]) + 1
-        from .animator import rebuild_plant_at_day
-        rebuild_plant_at_day(obj)
+        targets = selected_plants(context)
+        smooth = not targets[0].get("ps_smooth", False)
+        for obj in targets:
+            obj["ps_smooth"] = smooth
+            set_smooth(obj.data, smooth)
+        return {'FINISHED'}
+
+
+class PS_OT_convert_to_mesh(_SelectedPlantsOperator, Operator):
+    bl_idname = "plantstudio.convert_to_mesh"
+    bl_label = "Convert to Mesh"
+    bl_description = ("Turn the selected plants into ordinary meshes you can "
+                      "edit by hand. They stop growing and leave this panel")
+
+    def execute(self, context):
+        from .animator import _GROWTH_PATHS, action_fcurves
+        targets = selected_plants(context)
+        for obj in targets:
+            anim = obj.animation_data
+            if anim is not None:
+                for driver in list(anim.drivers):
+                    if driver.data_path in _GROWTH_PATHS:
+                        anim.drivers.remove(driver)
+                # an action shared with other plants still animates them
+                if anim.action is not None and anim.action.users == 1:
+                    fcurves = action_fcurves(obj)
+                    for curve in list(fcurves):
+                        if curve.data_path in _GROWTH_PATHS:
+                            fcurves.remove(curve)
+            for key in [k for k in obj.keys() if k.startswith("ps_")]:
+                del obj[key]
+        self.report({'INFO'}, f"Converted {len(targets)} plant(s) to meshes")
         return {'FINISHED'}
 
 
@@ -575,13 +638,38 @@ class PS_OT_render_growth_cancelled(Operator):
         return {'FINISHED'}
 
 
+def _is_plain_species(obj):
+    """True when species + seed alone describe the plant: a library species
+    that was neither bred nor edited in the wizard."""
+    from .wizard import _knobs_to_dict, load_knobs_to_namespace
+    name = obj["ps_species"]
+    lib, _ = get_library()
+    species = lib.get(name)
+    if (species is None or obj.get("ps_custom_params")
+            or obj.get("ps_base_species", name) != name):
+        return False
+    own = _knobs_to_dict(load_knobs_to_namespace(species))
+    for knob, value in json.loads(obj.get("ps_knobs", "{}")).items():
+        default = own.get(knob, value)
+        if isinstance(value, str) or isinstance(default, str):
+            if value != default:
+                return False
+            continue
+        pairs = zip(value, default) if isinstance(value, list) \
+            else [(value, default)]
+        # the sliders store 32-bit floats
+        if any(abs(a - b) > 1e-4 * max(1.0, abs(b)) for a, b in pairs):
+            return False
+    return True
+
+
 class PS_OT_export_plant_config(Operator):
     bl_options = {'REGISTER', 'UNDO'}
     bl_idname = "plantstudio.export_plant_config"
     bl_label = "Export Plant Config"
-    bl_description = ("Write one JSON config per plant (id, species, seed, date) "
-                      "to the config export dir, for regenerating plants "
-                      "outside Blender")
+    bl_description = ("Write one JSON config per plant (id, species, seed, date; "
+                      "all parameters if you edited or bred it) to the config "
+                      "export dir, for regenerating plants outside Blender")
 
     def execute(self, context):
         from datetime import date, timedelta
@@ -619,6 +707,9 @@ class PS_OT_export_plant_config(Operator):
                 "seed": seed,
                 "planted_date": planted_date,
             }
+            if not _is_plain_species(obj):
+                from .core.breeding import params_to_dict
+                config["params"] = params_to_dict(params_for_object(obj))
             with open(out_path, "w", encoding="utf-8") as f:
                 json.dump(config, f, indent=2)
                 f.write("\n")
@@ -662,6 +753,32 @@ def get_breeder_strategy(props):
     return strategy
 
 
+def _x_range(obj):
+    """(left, right) edge of an object along world X."""
+    from mathutils import Vector
+    if not obj.data.vertices:  # age 0: nothing drawn
+        return (obj.matrix_world.translation.x,) * 2
+    xs = [(obj.matrix_world @ Vector(c)).x for c in obj.bound_box]
+    return min(xs), max(xs)
+
+
+def _place_in_row(context, parent, children):
+    """Line the children up to the right of the parent, after any plant that
+    already stands there (so the next Breed click continues the row)."""
+    context.view_layer.update()  # matrix_world of what was just created
+    origin = parent.matrix_world.translation.copy()
+    edge = max([_x_range(parent)[1]] + [
+        _x_range(o)[1] for o in plant_objects()
+        if o not in children and o.matrix_world.translation.x >= origin.x
+        and abs(o.matrix_world.translation.y - origin.y) < 0.001])
+    for obj in children:
+        left, right = _x_range(obj)
+        offset = obj.matrix_world.translation.x - left
+        gap = 0.1 * (right - left)
+        obj.location = (edge + gap + offset, origin.y, origin.z)
+        edge += gap + right - left
+
+
 class PS_OT_breed(Operator):
     bl_idname = "plantstudio.breed"
     bl_label = "Breed"
@@ -670,7 +787,6 @@ class PS_OT_breed(Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
-        import re
         from .core.breeding import PdRandom, breed, params_to_dict
         active = context.view_layer.objects.active
         selected = [o for o in context.selected_objects if _is_plant(o)]
@@ -689,25 +805,28 @@ class PS_OT_breed(Operator):
         short = re.sub(r'[^A-Za-z0-9_]+', '_',
                        str(parent_a.get("ps_base_species")
                            or parent_a["ps_species"]))[:20].strip('_') or "plant"
-        day = context.scene.ps_props.day
-        created = 0
+        day = int(parent_a.get("ps_day", DEFAULT_DAY))
+        children = []
         for i in range(int(props.offspring_count)):
             child_params = breed(params_a, params_b, strategy, rng)
             child_seed = 1 + int(rng.zeroToOne() * 9998)
             name = f"{short}_breed_{i + 1}"
             obj = _create_plant_object(child_params, "", child_seed, day,
-                                       context, name=name)
+                                       context, name=name, select=False)
             obj["ps_custom_params"] = json.dumps(params_to_dict(child_params))
             obj["ps_custom_name"] = name
             obj["ps_parents"] = [str(parent_a["ps_species"])] + (
                 [str(parent_b["ps_species"])] if parent_b is not None else [])
             obj["ps_strategy"] = json.dumps(strategy.to_dict())
-            created += 1
+            children.append(obj)
+        if props.in_row:
+            _place_in_row(context, parent_a, children)
         cross = f" × {parent_b['ps_species']}" if parent_b is not None \
             else " (mutation only)"
-        self.report({'INFO'}, f"Bred {created} offspring from "
+        self.report({'INFO'}, f"Bred {len(children)} offspring from "
                               f"{parent_a['ps_species']}{cross}, "
                               f"seed {int(props.breeding_seed)}")
+        props.breeding_seed += 1  # the next click gives new offspring
         return {'FINISHED'}
 
 

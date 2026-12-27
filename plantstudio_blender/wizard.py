@@ -40,7 +40,7 @@ KNOB_DEFS = [
     # ── Step 1: Internodes ──
     ("knob_internode_len", "pInternode.lengthAtOptimalFinalBiomassAndExpansion_mm", "Internode length", 0, 200, 60, 1),
     ("knob_internode_wid", "pInternode.widthAtOptimalFinalBiomassAndExpansion_mm", "Internode width", 0.1, 20, 3, 1),
-    ("knob_internode_biomass", "pInternode.optimalFinalBiomass_pctMPB", "Internode biomass", 0.001, 20, 4, 1),
+    ("knob_internode_biomass", "pInternode.optimalFinalBiomass_pctMPB", "Internode biomass", 0.0001, 20, 4, 1),
     ("knob_curve", "pInternode.curvingIndex", "Curving index", 0, 100, 30, 1),
     ("knob_first_curve", "pInternode.firstInternodeCurvingIndex", "First internode curve", 0, 100, 10, 1),
     ("knob_internode_days", "pInternode.minDaysToCreateInternode", "Internode days", 1, 50, 3, 1),
@@ -48,12 +48,12 @@ KNOB_DEFS = [
     ("knob_petiole_len", "pLeaf.petioleLengthAtOptimalBiomass_mm", "Petiole length", 0, 200, 30, 2),
     ("knob_petiole_wid", "pLeaf.petioleWidthAtOptimalBiomass_mm", "Petiole width", 0.1, 20, 1, 2),
     ("knob_petiole_angle", "pLeaf.petioleAngle", "Petiole angle", 0, 180, 40, 2),
-    ("knob_leaf_biomass", "pLeaf.optimalBiomass_pctMPB", "Leaf biomass", 0.001, 30, 5, 2),
+    ("knob_leaf_biomass", "pLeaf.optimalBiomass_pctMPB", "Leaf biomass", 0.0001, 30, 5, 2),
     ("knob_leaf_scale", "pLeaf.leafTdoParams.scaleAtFullSize", "Leaf size", 0, 200, 20, 2),
     ("knob_leaf_days", "pLeaf.maxDaysToGrow", "Leaf grow days", 1, 50, 10, 2),
     # ── Step 3: Compound leaves ──
     ("knob_leaflets", "pLeaf.compoundNumLeaflets", "Leaflets", 1, 30, 1, 3),
-    ("knob_pinnate", "pLeaf.compoundPinnateOrPalmate", "Pinnate/Palmate", 0, 1, 0, 3),
+    ("knob_pinnate", "pLeaf.compoundPinnateOrPalmate", "Palmate (fan-shaped)", 0, 1, 0, 3),
     ("knob_rachis", "pLeaf.compoundRachisToPetioleRatio", "Rachis:petiole ratio", 0, 100, 30, 3),
     # ── Step 4: Inflorescence placement ──
     ("knob_flower_start", "pGeneral.ageAtWhichFloweringStarts", "Flowering starts", 0, 500, 60, 4),
@@ -62,19 +62,29 @@ KNOB_DEFS = [
     ("knob_repro_alloc", "pGeneral.fractionReproductiveAllocationAtMaturity_frn", "Repro allocation", 0.0, 1.0, 0.6, 4),
     # ── Step 5: Inflorescence drawing ──
     ("knob_stalk_len", "pInflor[kGenderFemale].TerminalStalkLength_mm", "Stalk length", 0, 200, 20, 5),
-    ("knob_flr_main", "pInflor[kGenderFemale].numFlowersOnMainBranch", "Flowers on main branch", 1, 60, 4, 5),
+    ("knob_flr_main", "pInflor[kGenderFemale].numFlowersOnMainBranch", "Flowers on main branch", 0, 60, 4, 5),
     ("knob_flr_branch", "pInflor[kGenderFemale].numFlowersPerBranch", "Flowers per branch", 0, 30, 1, 5),
     ("knob_flr_branches", "pInflor[kGenderFemale].numBranches", "Secondary branches", 0, 10, 2, 5),
     ("knob_flr_days", "pInflor[kGenderFemale].daysToAllFlowersCreated", "Days to all flowers", 1, 50, 10, 5),
     # ── Step 6: Flowers ──
-    ("knob_petals", "pFlower[kGenderFemale].tdoParams[kFirstPetals].repetitions", "Petals per flower", 1, 20, 5, 6),
-    ("knob_petal_scale", "pFlower[kGenderFemale].tdoParams[kFirstPetals].scaleAtFullSize", "Petal size", 1, 200, 10, 6),
+    ("knob_petals", "pFlower[kGenderFemale].tdoParams[kFirstPetals].repetitions", "Petals per flower", 0, 30, 5, 6),
+    ("knob_petal_scale", "pFlower[kGenderFemale].tdoParams[kFirstPetals].scaleAtFullSize", "Petal size", 0, 200, 10, 6),
     ("knob_petal_angle", "pFlower[kGenderFemale].tdoParams[kFirstPetals].pullBackAngle", "Petal angle", -128, 128, 0, 6),
-    ("knob_flower_biomass", "pFlower[kGenderFemale].optimalBiomass_pctMPB", "Flower biomass", 0.001, 20, 1, 6),
+    ("knob_flower_biomass", "pFlower[kGenderFemale].optimalBiomass_pctMPB", "Flower biomass", 0.0001, 20, 1, 6),
     # ── Step 7: Fruits ──
     ("knob_fruit_biomass", "pFlower[kGenderFemale].minFractionOfOptimalBiomassToCreateFruit_frn", "Fruit threshold", 0.1, 1.0, 0.8, 7),
     ("knob_fruit_days", "pFlower[kGenderFemale].minDaysBeforeSettingFruit", "Days to fruit", 1, 500, 3, 7),
 ]
+
+# counts and days are whole numbers, yes/no knobs are checkboxes; stored
+# values stay floats, so plants and presets from older versions still load
+_INT_KNOBS = {
+    "knob_internode_days", "knob_leaf_days", "knob_leaflets",
+    "knob_flower_start", "knob_num_apical", "knob_num_axillary",
+    "knob_flr_main", "knob_flr_branch", "knob_flr_branches", "knob_flr_days",
+    "knob_petals", "knob_fruit_days",
+}
+_BOOL_KNOBS = {"knob_symp", "knob_secondary", "knob_pinnate"}
 
 STEP_NAMES = [
     "Meristems", "Internodes", "Leaves", "Compound leaves",
@@ -187,7 +197,7 @@ def _knob_update(self, context):
         # mark stale so the timer rebuilds it (even if selection moves first)
         obj["ps_built_day"] = -1
         from .animator import _poison
-        _poison.discard(obj.name)  # new knobs may fix a plant that failed
+        _poison.pop(obj.name, None)  # new knobs may fix a plant that failed
     except Exception:
         pass
     _ensure_timer()
@@ -217,60 +227,39 @@ def _knobs_match_last_applied(obj, knobs):
     return True
 
 
+def _number_property(prop_name, _path, label, lo, hi, default, _step):
+    if prop_name in _BOOL_KNOBS:
+        return BoolProperty(name=label, default=bool(default),
+                            update=_knob_update)
+    if prop_name in _INT_KNOBS:
+        return IntProperty(name=label, min=int(lo), max=int(hi),
+                           default=int(default), update=_knob_update)
+    return FloatProperty(name=label, min=lo, max=hi, default=default,
+                         update=_knob_update)
+
+
 class PSWizardKnobs(PropertyGroup):
     """Knob values for the active plant (knobs live on each object's ps_knobs)."""
 
-    knob_branch_index: FloatProperty(name="Branching index", min=0, max=100, default=30, update=_knob_update)
-    knob_branch_dist: FloatProperty(name="Branching distance", min=0, max=10, default=3, update=_knob_update)
-    knob_branch_angle: FloatProperty(name="Branch angle", min=0, max=180, default=30, update=_knob_update)
-    knob_determinate: FloatProperty(name="Determinate prob.", min=0.0, max=1.0, default=1.0, update=_knob_update)
-    knob_symp: FloatProperty(name="Sympodial branching", min=0, max=1, default=0, update=_knob_update)
-    knob_secondary: FloatProperty(name="Secondary branching", min=0, max=1, default=0, update=_knob_update)
-    knob_internode_len: FloatProperty(name="Internode length", min=0, max=200, default=60, update=_knob_update)
-    knob_internode_wid: FloatProperty(name="Internode width", min=0.1, max=20, default=3, update=_knob_update)
-    knob_internode_biomass: FloatProperty(name="Internode biomass", min=0.001, max=20, default=4, update=_knob_update)
-    knob_curve: FloatProperty(name="Curving index", min=0, max=100, default=30, update=_knob_update)
-    knob_first_curve: FloatProperty(name="First internode curve", min=0, max=100, default=10, update=_knob_update)
-    knob_internode_days: FloatProperty(name="Internode days", min=1, max=50, default=3, update=_knob_update)
-    knob_petiole_len: FloatProperty(name="Petiole length", min=0, max=200, default=30, update=_knob_update)
-    knob_petiole_wid: FloatProperty(name="Petiole width", min=0.1, max=20, default=1, update=_knob_update)
-    knob_petiole_angle: FloatProperty(name="Petiole angle", min=0, max=180, default=40, update=_knob_update)
-    knob_leaf_biomass: FloatProperty(name="Leaf biomass", min=0.001, max=30, default=5, update=_knob_update)
-    knob_leaf_scale: FloatProperty(name="Leaf size", min=0.001, max=200, default=20, update=_knob_update)
-    knob_leaf_days: FloatProperty(name="Leaf grow days", min=1, max=50, default=10, update=_knob_update)
-    knob_leaflets: FloatProperty(name="Leaflets", min=1, max=30, default=1, update=_knob_update)
-    knob_pinnate: FloatProperty(name="Pinnate/Palmate", min=0, max=1, default=0, update=_knob_update)
-    knob_rachis: FloatProperty(name="Rachis:petiole ratio", min=0, max=100, default=30, update=_knob_update)
-    knob_flower_start: FloatProperty(name="Flowering starts", min=0, max=500, default=60, update=_knob_update)
-    knob_num_apical: FloatProperty(name="Apical inflorescences", min=0, max=20, default=0, update=_knob_update)
-    knob_num_axillary: FloatProperty(name="Axillary inflorescences", min=0, max=50, default=0, update=_knob_update)
-    knob_repro_alloc: FloatProperty(name="Repro allocation", min=0.0, max=1.0, default=0.6, update=_knob_update)
-    knob_stalk_len: FloatProperty(name="Stalk length", min=0, max=200, default=20, update=_knob_update)
-    knob_flr_main: FloatProperty(name="Flowers on main branch", min=1, max=60, default=4, update=_knob_update)
-    knob_flr_branch: FloatProperty(name="Flowers per branch", min=0, max=30, default=1, update=_knob_update)
-    knob_flr_branches: FloatProperty(name="Secondary branches", min=0, max=10, default=2, update=_knob_update)
-    knob_flr_days: FloatProperty(name="Days to all flowers", min=1, max=50, default=10, update=_knob_update)
-    knob_petals: FloatProperty(name="Petals per flower", min=1, max=20, default=5, update=_knob_update)
-    knob_petal_scale: FloatProperty(name="Petal size", min=1, max=200, default=10, update=_knob_update)
-    knob_petal_angle: FloatProperty(name="Petal angle", min=-128, max=128, default=0, update=_knob_update)
-    knob_flower_biomass: FloatProperty(name="Flower biomass", min=0.001, max=20, default=1, update=_knob_update)
-    knob_fruit_biomass: FloatProperty(name="Fruit threshold", min=0.1, max=1.0, default=0.8, update=_knob_update)
-    knob_fruit_days: FloatProperty(name="Days to fruit", min=1, max=500, default=3, update=_knob_update)
+    __annotations__ = {
+        **{defn[0]: _number_property(*defn) for defn in KNOB_DEFS},
+        **{pn: EnumProperty(name=label, items=_tdo_name_items,
+                            default=_tdo_default_index(), update=_knob_update)
+           for pn, _path, label, _step in SHAPE_KNOB_DEFS},
+        **{pn: FloatVectorProperty(name=label, subtype='COLOR', size=3,
+                                   min=0.0, max=1.0, default=(0.2, 0.6, 0.3),
+                                   update=_knob_update)
+           for pn, _path, label, _step in COLOR_KNOB_DEFS},
+    }
 
-    # ── P4: shape pickers (TDO names) + unripe fruit color ──
-    knob_bud_shape: EnumProperty(name="Axillary bud shape", items=_tdo_name_items,
-                                 default=_tdo_default_index(), update=_knob_update)
-    knob_leaf_shape: EnumProperty(name="Leaf shape", items=_tdo_name_items,
-                                  default=_tdo_default_index(), update=_knob_update)
-    knob_stipule_shape: EnumProperty(name="Stipule shape", items=_tdo_name_items,
-                                     default=_tdo_default_index(), update=_knob_update)
-    knob_petal_shape: EnumProperty(name="Petal shape", items=_tdo_name_items,
-                                   default=_tdo_default_index(), update=_knob_update)
-    knob_fruit_shape: EnumProperty(name="Fruit shape", items=_tdo_name_items,
-                                   default=_tdo_default_index(), update=_knob_update)
-    knob_fruit_unripe_color: FloatVectorProperty(
-        name="Unripe fruit color", subtype='COLOR', size=3, min=0.0, max=1.0,
-        default=(0.2, 0.6, 0.3), update=_knob_update)
+
+def _set_number(knobs, prop_name, value):
+    """Set a number knob; whole-number and yes/no sliders refuse floats."""
+    value = float(value)
+    try:
+        setattr(knobs, prop_name, value)
+    except TypeError:
+        setattr(knobs, prop_name, int(round(value)))
 
 
 # ── knob <-> params ──
@@ -425,9 +414,9 @@ def load_knobs_from_params(species, knobs):
             if val is None:
                 val = _default
             try:
-                setattr(knobs, prop_name, float(val))
+                _set_number(knobs, prop_name, val)
             except (TypeError, ValueError):
-                setattr(knobs, prop_name, float(_default))
+                _set_number(knobs, prop_name, _default)
         for prop_name, path, _label, _step in SHAPE_KNOB_DEFS:
             val = _get_param_by_path(params, path)
             name = _tdo_name_of(val)
@@ -526,7 +515,7 @@ def _dict_to_knobs(d, knobs):
     for pn, *_ in KNOB_DEFS:
         if pn in d:
             try:
-                setattr(knobs, pn, float(d[pn]))
+                _set_number(knobs, pn, d[pn])
             except (TypeError, ValueError):
                 pass
     for pn, *_ in SHAPE_KNOB_DEFS:

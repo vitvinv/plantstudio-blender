@@ -53,16 +53,8 @@ class MeshTurtle:
 
     # ── positioning ──
 
-    def xyz(self, x, y, z):
-        self.currentMatrix.position.x = x
-        self.currentMatrix.position.y = y
-        self.currentMatrix.position.z = z
-
     def moveInMillimeters(self, mm):
         self.currentMatrix.move(mm * self.scale_pixelsPerMm)
-
-    def moveInPixels(self, pixels):
-        self.currentMatrix.move(pixels)
 
     def position(self):
         p = self.currentMatrix.position
@@ -124,23 +116,6 @@ class MeshTurtle:
             cap_start=cap_start, cap_end=cap_end, part_id=part_id,
             segment_index=segment_index, segment_count=segment_count,
             stroke_id=stroke_id)
-
-    def drawPolygon(self, points, color):
-        """Triangulate a polygon (list of KfPoint3D) into the buffer."""
-        pts = []
-        for p in points:
-            tp = p.copy()
-            # convert to meters BEFORE transform: matrix position is in meters
-            tp.x *= self.scale_pixelsPerMm
-            tp.y *= self.scale_pixelsPerMm
-            tp.z *= self.scale_pixelsPerMm
-            self.currentMatrix.transform(tp)
-            pts.append((tp.x, tp.y, tp.z))
-        if len(pts) < 3:
-            return
-        # fan triangulation
-        for i in range(1, len(pts) - 1):
-            self.mesh_buffer.add_triangle(pts[0], pts[i], pts[i + 1], color)
 
     def drawTriangleSet(self, tdo_points, triangles, scale, color, part_id=None,
                          part_key=None, lifecycle_stage=None):

@@ -128,7 +128,8 @@ class _Context:
 def _breeder(mutation_scale=100, seed=280, count=2, strategy_json=""):
     return types.SimpleNamespace(
         offspring_count=count, breeding_seed=seed,
-        mutation_scale=mutation_scale, strategy_json=strategy_json)
+        mutation_scale=mutation_scale, strategy_json=strategy_json,
+        in_row=False)
 
 
 def test_breed_creates_deterministic_offspring(ops, monkeypatch):
@@ -136,7 +137,8 @@ def test_breed_creates_deterministic_offspring(ops, monkeypatch):
     parent_b = _custom_params_obj(ops, "plant_breed_parentB")
     created = []
 
-    def fake_create(params, base_species, seed, day, context, name=None):
+    def fake_create(params, base_species, seed, day, context, name=None,
+                    select=True):
         obj = _FakePlantObj(name or "plant", seed=seed, day=day)
         created.append(obj)
         return obj
@@ -158,6 +160,8 @@ def test_breed_creates_deterministic_offspring(ops, monkeypatch):
         assert "mutationStrengths" in json.loads(obj["ps_strategy"])
     # determinism: same parents + seed -> byte-identical offspring;
     # a different seed differs
+    assert context.scene.ps_breeder.breeding_seed == 281  # next click differs
+
     def run(seed):
         created.clear()
         context = _Context(parent_a, [parent_a, parent_b],

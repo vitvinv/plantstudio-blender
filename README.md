@@ -24,20 +24,25 @@ Tested on Blender 4.2 LTS and 5.x. No external Python packages.
 
 ## Quick start
 
-1. **Load Preset** → pick a species (or a saved preset or breed), then press **Create**.
+1. **Add Plant** → pick a species, a saved preset or a breed. It appears at the 3D cursor.
 2. Select the plant in the viewport or Outliner. The panel now edits it.
 3. Drag **Age (days)** or **Growth (%)** to watch it grow. Change the seed for a different shape.
-4. Tweak the wizard sliders. The mesh rebuilds as you drag.
+4. Open a wizard section and tweak its sliders. The mesh rebuilds as you drag.
 5. **Save Preset** keeps your changes for next time.
 
 ## The panel
 
-| Box | What it does |
+| Part | What it does |
 |---|---|
-| **New Plant** | **Load Preset** (library species, your presets, saved breeds), **Save Preset**, **Create**. |
-| **Plant** | Age, Growth (% of full), Seed, then eight wizard sections: Meristems, Internodes, Leaves, Compound Leaves, Inflorescence Placement, Inflorescence Drawing, Flowers, Fruits. The last three appear only once the plant can flower. |
+| **Add Plant** | Adds a library species, one of your presets or breeds, or a plain default plant at the 3D cursor. |
+| **Selected plant** | Age, Growth (% of full) and Seed; the round arrow gives every selected plant a new random seed. |
+| **Apply to Selected** | Turns the selected plants into another species, preset or breed. They keep their place, growth, seed and animation. |
+| **Save Preset** | Saves the plant with its settings and age. |
+| **Smooth Shading** | Smooth or flat shading; it stays when the plant regrows. |
+| **Convert to Mesh** | Makes the selected plants ordinary meshes for hand editing. They stop growing. |
+| **Wizard sections** | Meristems, Internodes, Leaves, Compound leaves, Inflorescence placement and drawing, Flowers, Fruits. The last three appear only once the plant can flower. |
 | **Breeder** | Cross two plants into offspring (see below). |
-| **Export** | Writes one JSON config per plant (`plant_id`, `species`, `seed`, `planted_date`) to the *Config export dir*, for headless or CI regeneration. |
+| **Export** | Writes one JSON config per plant (`plant_id`, `species`, `seed`, `planted_date`, plus `params` if you edited or bred it) to the *Config export dir*, for headless or CI regeneration. |
 
 Plants are ordinary Blender objects in the `PlantStudio Plants` collection. Delete them with **X**.
 
@@ -45,9 +50,9 @@ Plants are ordinary Blender objects in the `PlantStudio Plants` collection. Dele
 
 Like the original Breeding Room. The active plant is parent A. Select a second plant to make it parent B; with no parent B, offspring are mutations of A.
 
-Set **Offspring** and **Breeding seed**, then press **Breed**. Offspring appear as `<parent>_breed_N`. The same parents, seed, and count always give the same offspring. **Mutation %** scales how much they differ. **Advanced** sets mutation and parent weight per section, and saves or loads the strategy.
+Set **Offspring** and **Breeding seed**, then press **Breed**. Offspring appear as `<parent>_breed_N` at the parent's age, in a row next to it (turn off **In a row** to get them at the 3D cursor). The seed goes up by one after each click, so clicking again gives new offspring. The same parents, seed, and count always give the same offspring. **Mutation %** scales how much they differ. **Advanced** sets mutation and parent weight per section, and saves or loads the strategy.
 
-Bred plants carry their full parameters, so they survive `.blend` save/reopen and can be edited in the wizard. **Save Preset** on a bred plant adds it to **Load Preset → Breeds**.
+Bred plants carry their full parameters, so they survive `.blend` save/reopen and can be edited in the wizard. **Save Preset** on a bred plant adds it to **Add Plant → Breeds**.
 
 ### Animating growth
 
@@ -142,9 +147,9 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 |---|---|
 | `.pla` | Plant species definition. Latin-1 text: `[Species Name] start PlantStudio plant <v2.0>`, then `Param Name [kFieldID] =value`. Can embed custom 3D parts. |
 | `.tdo` | 3D object library. `Name=…`, `Point=x y z`, `Triangle=i j k` (1-based). |
-| preset `.json` | `{name, category, base_species, knobs}` |
+| preset `.json` | `{name, category, base_species, day, knobs}` |
 | breed `.json` | `{name, parents, strategy, params, day}`: the offspring's full parameter set. |
-| config `.json` | `{plant_id, species, seed, planted_date}` (ISO date). |
+| config `.json` | `{plant_id, species, seed, planted_date}` (ISO date). Edited and bred plants also have `params`, the full parameter set, because species + seed no longer describe them. |
 
 </details>
 
@@ -155,9 +160,10 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 - [x] Make sure every plant matches the original library
 - [x] Add a plant breeder
 - [x] Add some human touch to this page
-- [ ] Polish the UI
+- [x] Polish the UI
 - [ ] Import external `.pla` files
-- [ ] Optimize materials
+- [x] Optimize materials
+- [ ] UVs for leaf and petal textures
 - [ ] Add the decimation algorithm for headless mode
 
 ## Compared with the original

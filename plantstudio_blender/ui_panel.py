@@ -1,9 +1,10 @@
 """N-panel UI for the PlantStudio-Blender addon.
 
 Layout:
-  - New Plant box: preset Load menu + Create button
-  - Selected Plant box: per-plant age + growth % (keyable) + wizard knobs
-  - Export box: config export dir + export button
+  - Add Plant menu: species, saved presets, saved breeds, a default plant
+  - Selected plant: age, growth % and seed (keyable), then collapsible
+    wizard sections
+  - Breeder and Export, collapsed
 
 Plants are picked in the viewport or Outliner (active object) — no separate
 plant list. Per-plant knobs and age live on each object (ps_knobs / ps_day);
@@ -15,7 +16,7 @@ import re
 import json
 import bpy
 from bpy.types import Panel, PropertyGroup
-from .animator import is_growth_animated
+from .animator import _poison, is_growth_animated
 from .scene_bridge import plants
 from bpy.props import (StringProperty, IntProperty, PointerProperty,
                        BoolProperty, EnumProperty)
@@ -49,115 +50,101 @@ def _all_categories():
     return sorted(set(_library_categories()) | set(_user_categories()))
 
 
+BREEDS = "Breeds"  # menu of saved breeds, listed above the categories
+
+
 def _category_entries(cat):
-    """Fresh list of (display_name, is_user_preset) for a category menu."""
+    """Fresh [(display name, operator property that names it)] for a menu."""
+    if cat == BREEDS:
+        return [(name, "breed_name") for name in _breed_names()]
     entries = []
     try:
         lib, _ = get_library()
         groups = lib.menu_groups() if lib else {}
-        entries += [(n, False) for n in groups.get(cat, [])]
+        entries += [(n, "species_name") for n in groups.get(cat, [])]
     except Exception:
         pass
     cat_dir = os.path.join(USER_PRESETS_DIR, cat)
     if os.path.isdir(cat_dir):
         for fn in sorted(os.listdir(cat_dir)):
             if fn.endswith(".json"):
-                entries.append((fn[:-5], True))
+                entries.append((fn[:-5], "preset_name"))
     return entries
 
 
-def _menu_id(cat):
-    return "PS_MT_preset_" + re.sub(r"\W", "_", cat)
+def _breed_names():
+    """Saved breeds in ~/.plantstudio/breeds."""
+    if not os.path.isdir(BREEDS_DIR):
+        return []
+    return [fn[:-5] for fn in sorted(os.listdir(BREEDS_DIR))
+            if fn.endswith(".json") and not fn.endswith(".strategy.json")]
 
 
-def _make_category_draw(cat):
+def _menu_id(cat, apply):
+    return ("PS_MT_apply_" if apply else "PS_MT_preset_") \
+        + re.sub(r"\W", "_", cat)
+
+
+def _make_category_draw(cat, apply=False):
     def draw(self, context):
-        layout = self.layout
-        for text, is_user in _category_entries(cat):
-            op = layout.operator("plantstudio.load_preset", text=text)
-            # Explicitly set BOTH branches' properties so a stale value from a
-            # previous menu click can never hijack a species load (Blender can
-            # retain operator string/enum property values across invocations).
-            if is_user:
-                op.species_name = ""
-                op.preset_name = text
-                op.preset_category = cat
-            else:
-                op.species_name = text
-                op.preset_name = ""
-                op.preset_category = ""
+        for text, prop in _category_entries(cat):
+            op = self.layout.operator("plantstudio.load_preset", text=text)
+            # set every property: Blender can keep values from the last click
+            op.species_name = op.preset_name = op.breed_name = ""
+            setattr(op, prop, text)
+            op.preset_category = cat if prop == "preset_name" else ""
+            op.apply = apply
     return draw
 
 
 def ensure_category_menu(cat):
-    """Register (if missing) the submenu class for one preset category."""
-    menu_id = _menu_id(cat)
-    if menu_id in dir(bpy.types):
-        return
-    cls = type(
-        menu_id,
-        (bpy.types.Menu,),
-        {
-            "bl_idname": menu_id,
-            "bl_label": cat,
-            "draw": _make_category_draw(cat),
-        },
-    )
-    bpy.utils.register_class(cls)
+    """Register (if missing) one category's submenus: add, and apply."""
+    for apply in (False, True):
+        menu_id = _menu_id(cat, apply)
+        if menu_id not in dir(bpy.types):
+            bpy.utils.register_class(type(menu_id, (bpy.types.Menu,), {
+                "bl_idname": menu_id,
+                "bl_label": cat,
+                "draw": _make_category_draw(cat, apply),
+            }))
+
+
+def _draw_category_menus(layout, apply):
+    if _breed_names():
+        layout.menu(_menu_id(BREEDS, apply), text=BREEDS, icon='PARTICLE_DATA')
+        layout.separator()
+    for cat in _all_categories():
+        ensure_category_menu(cat)
+        layout.menu(_menu_id(cat, apply), text=cat, icon='FILE_FOLDER')
 
 
 class PS_MT_presets(bpy.types.Menu):
-    """Preset picker: submenus per category (library + saved user presets)."""
-    bl_label = "PlantStudio-Blender Presets"
+    """Add a plant: a species, a saved preset or a saved breed"""
+    bl_label = "Add Plant"
     bl_idname = "PS_MT_presets"
 
     def draw(self, context):
-        layout = self.layout
-        breeds = _breed_files()
-        if breeds:
-            layout.menu("PS_MT_breeds", text="Breeds", icon='PARTICLE_DATA')
-            layout.separator()
-        for cat in _all_categories():
-            ensure_category_menu(cat)
-            layout.menu(_menu_id(cat), text=cat, icon='FILE_FOLDER')
+        self.layout.operator("plantstudio.add_plant", icon='ADD')
+        self.layout.separator()
+        _draw_category_menus(self.layout, apply=False)
 
 
-def _breed_files():
-    """Saved breed files (name, path) from ~/.plantstudio/breeds."""
-    if not os.path.isdir(BREEDS_DIR):
-        return []
-    return [(fn[:-5], os.path.join(BREEDS_DIR, fn))
-            for fn in sorted(os.listdir(BREEDS_DIR))
-            if fn.endswith(".json") and not fn.endswith(".strategy.json")]
-
-
-class PS_MT_breeds(bpy.types.Menu):
-    """Saved bred plants (full params, rebuildable)."""
-    bl_idname = "PS_MT_breeds"
-    bl_label = "Breeds"
+class PS_MT_apply(bpy.types.Menu):
+    """Turn the selected plants into another species, preset or breed"""
+    bl_label = "Apply to Selected"
+    bl_idname = "PS_MT_apply"
 
     def draw(self, context):
-        layout = self.layout
-        breeds = _breed_files()
-        if not breeds:
-            layout.label(text="No saved breeds", icon='INFO')
-            return
-        for name, _path in breeds:
-            op = layout.operator("plantstudio.load_preset", text=name)
-            op.species_name = ""
-            op.preset_name = ""
-            op.preset_category = ""
-            op.breed_name = name
+        _draw_category_menus(self.layout, apply=True)
 
 
 def register_category_menus():
-    """Register one submenu class per preset category (library + user)."""
-    for cat in _all_categories():
+    """Register the submenu classes for every category (library + user)."""
+    for cat in [BREEDS] + _all_categories():
         ensure_category_menu(cat)
 
 
 class PSProperties(bpy.types.PropertyGroup):
-    day: IntProperty(name="Age (days)", default=60, min=0, max=1000)
     export_dir: StringProperty(
         name="Export Dir",
         subtype='DIR_PATH',
@@ -204,7 +191,12 @@ class PSBreederProps(bpy.types.PropertyGroup):
         description="How many offspring one Breed click creates")
     breeding_seed: IntProperty(
         name="Breeding seed", default=280, min=1,
-        description="Same parents, seed and count give identical offspring")
+        description="Same parents, seed and count give identical offspring. "
+                    "Goes up by one after each Breed")
+    in_row: BoolProperty(
+        name="In a row", default=True,
+        description="Line offspring up next to parent A. "
+                    "Off: they all appear at the 3D cursor")
     mutation_scale: IntProperty(
         name="Mutation %", default=100, min=0, max=200,
         description="How much offspring differ from their parents (100 = normal)")
@@ -257,11 +249,19 @@ def _depsgraph_load_active_knobs(scene, depsgraph):
         pass
 
 
+def _section(layout, idname, title, icon='NONE'):
+    """A collapsed section; returns its body, or None while it is closed."""
+    header, body = layout.panel(idname, default_closed=True)
+    header.label(text=title, icon=icon)
+    return body
+
+
 def _draw_export(layout, props):
-    box = layout.box()
-    box.prop(props, "export_dir", text="Config export dir")
-    box.operator("plantstudio.export_plant_config",
-                 text="Export Plant Config", icon='EXPORT')
+    body = _section(layout, "ps_export", "Export", 'EXPORT')
+    if body:
+        body.prop(props, "export_dir", text="Config export dir")
+        body.operator("plantstudio.export_plant_config",
+                      text="Export Plant Config")
 
 
 class PS_PT_panel(Panel):
@@ -290,24 +290,21 @@ class PS_PT_panel(Panel):
         is_plant = (obj is not None and obj.type == 'MESH'
                     and "ps_species" in obj)
 
-        # ── New Plant: Load and Create share this panel ──
-        box = layout.box()
-        box.label(text="New Plant", icon='PRESET')
-        row = box.row(align=True)
-        row.menu("PS_MT_presets", text="Load Preset", icon='FILE_FOLDER')
-        row.operator("plantstudio.save_preset", text="Save Preset",
-                     icon='FILE_TICK')
-        row.operator("plantstudio.add_plant", text="Create", icon='ADD')
+        layout.menu("PS_MT_presets", icon='ADD')
 
         if not is_plant:
-            box = layout.box()
-            col = box.column(align=True)
-            col.label(text="No plant selected.", icon='INFO')
-            col.label(text="Select one, or press Create above.")
+            layout.label(text="Select a plant to edit it.", icon='INFO')
             _draw_export(layout, props)
             return
+
         box = layout.box()
-        box.label(text=f"Plant — {obj.name}", icon='OUTLINER_OB_MESH')
+        box.label(text=obj.name, icon='OUTLINER_OB_MESH')
+        error = _poison.get(obj.name)
+        if error is not None:
+            col = box.column(align=True)
+            col.alert = True
+            col.label(text="This plant can't be rebuilt.", icon='ERROR')
+            col.label(text=error[:200])
         col = box.column(align=True)
         # ps_day / ps_pct / ps_seed are the plant's own age, growth-% mirror
         # and seed; drawn from the object so keyframes and per-plant values
@@ -317,7 +314,16 @@ class PS_PT_panel(Panel):
         # onto others makes them grow in lockstep.
         col.prop(obj, '["ps_day"]', text="Age (days)")
         col.prop(obj, '["ps_pct"]', text="Growth (% of full)")
-        col.prop(obj, '["ps_seed"]', text="Seed")
+        row = col.row(align=True)
+        row.prop(obj, '["ps_seed"]', text="Seed")
+        row.operator("plantstudio.random_seed", text="", icon='FILE_REFRESH')
+        col = box.column(align=True)
+        col.menu("PS_MT_apply", icon='FILE_FOLDER')
+        col.operator("plantstudio.save_preset", icon='FILE_TICK')
+        smooth = bool(obj.get("ps_smooth"))
+        col.operator("plantstudio.toggle_smooth", depress=smooth,
+                     icon='CHECKBOX_HLT' if smooth else 'CHECKBOX_DEHLT')
+        col.operator("plantstudio.convert_to_mesh", icon='MESH_DATA')
         if any(is_growth_animated(p) for p in plants()):
             note = box.box()
             text = note.column(align=True)  # aligned: no gaps between lines
@@ -325,47 +331,40 @@ class PS_PT_panel(Panel):
             text.label(text="render frozen plants. Use this:")
             note.operator("plantstudio.render_growth", icon='RENDER_ANIMATION')
 
-        # all wizard sections in one panel, in order
+        # ── wizard sections ──
         can_repro = placement_enabled(knobs)
         for s, section_name in enumerate(STEP_NAMES):
             if s >= 5 and not can_repro:
                 continue  # inflor drawing / flowers / fruits hidden
-            sub = box.box()
-            sub.label(text=section_name, icon='OPTIONS')
-            col = sub.column(align=True)
-            col.scale_y = 0.7
-            for defn in knobs_for_step(s):
-                if len(defn) == 7:
-                    prop_name, _path, label, _lo, _hi, _default, kstep = defn
-                elif len(defn) == 4:
-                    prop_name, _path, label, kstep = defn
-                else:
-                    continue
-                col.prop(knobs, prop_name, text=label)
+            body = _section(layout, f"ps_step_{s}", section_name)
+            if body:
+                col = body.column(align=True)
+                for defn in knobs_for_step(s):
+                    col.prop(knobs, defn[0])
 
         # ── Breeder ──
         breeder = context.scene.ps_breeder
-        box = layout.box()
-        box.label(text="Breeder", icon='PARTICLE_DATA')
-        col = box.column(align=True)
-        col.label(text=f"Parent A: {obj.name}")
-        others = [o for o in context.selected_objects
-                  if o != obj and o.type == 'MESH' and "ps_species" in o]
-        col.label(text="Parent B: " + (others[0].name if others
-                                       else "none (select one to cross)"))
-        col.prop(breeder, "offspring_count")
-        col.prop(breeder, "breeding_seed")
-        col.prop(breeder, "mutation_scale")
-        col.operator("plantstudio.breed", icon='PLUS')
-        box.prop(breeder, "show_advanced")
-        if breeder.show_advanced:
-            col = box.column(align=True)
-            col.prop(breeder, "section", text="Section")
-            col.prop(breeder, "section_mutation")
-            col.prop(breeder, "section_weight")
-            row = col.row(align=True)
-            row.operator("plantstudio.breed_strategy_save", text="Save")
-            row.operator("plantstudio.breed_strategy_load", text="Load")
+        body = _section(layout, "ps_breeder", "Breeder", 'PARTICLE_DATA')
+        if body:
+            col = body.column(align=True)
+            col.label(text=f"Parent A: {obj.name}")
+            others = [o for o in context.selected_objects
+                      if o != obj and o.type == 'MESH' and "ps_species" in o]
+            col.label(text="Parent B: " + (others[0].name if others
+                                           else "none (select one to cross)"))
+            col.prop(breeder, "offspring_count")
+            col.prop(breeder, "breeding_seed")
+            col.prop(breeder, "mutation_scale")
+            col.prop(breeder, "in_row")
+            col.operator("plantstudio.breed", icon='PLUS')
+            body.prop(breeder, "show_advanced")
+            if breeder.show_advanced:
+                col = body.column(align=True)
+                col.prop(breeder, "section", text="Section")
+                col.prop(breeder, "section_mutation")
+                col.prop(breeder, "section_weight")
+                row = col.row(align=True)
+                row.operator("plantstudio.breed_strategy_save", text="Save")
+                row.operator("plantstudio.breed_strategy_load", text="Load")
 
-        # ── Export ──
         _draw_export(layout, props)

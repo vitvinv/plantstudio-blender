@@ -68,6 +68,14 @@ def add(species, day=None):
     return obj
 
 
+def breed(*parents):
+    """Breed the parents; returns the offspring."""
+    before = set(bpy.data.objects)
+    select(*parents)
+    PS.breed()
+    return [o for o in bpy.data.objects if o not in before]
+
+
 def set_knob(obj, knob, value):
     knobs = json.loads(obj["ps_knobs"])
     knobs[knob] = value
@@ -82,24 +90,168 @@ def shape(obj):
 
 def test_menus_draw():
     PS.save_preset(preset_name="mine", category="NEW", new_category="Cat")
-    PS.breed()
+    select(breed(active())[0])
     PS.save_preset(preset_name="kid", category="NEW")
-    for draw in (ui_panel._make_category_draw("Garden flowers"),
-                 ui_panel._make_category_draw("Cat"),
-                 ui_panel.PS_MT_breeds.draw):
-        layout = FakeLayout()
-        draw(SimpleNamespace(layout=layout), bpy.context)
-        assert layout.items
+    for cat in ("Garden flowers", "Cat", ui_panel.BREEDS):
+        for apply in (False, True):
+            layout = FakeLayout()
+            ui_panel._make_category_draw(cat, apply)(
+                SimpleNamespace(layout=layout), bpy.context)
+            assert layout.items and all(i.apply == apply for i in layout.items)
 
 
 def test_saved_preset_loads():
     obj = add("Daylily")
     set_knob(obj, "knob_leaf_scale", 90.0)
+    obj["ps_day"] = 33
     PS.save_preset(preset_name="big", category="NEW", new_category="Cat")
     PS.load_preset(species_name="", preset_name="big", preset_category="Cat",
                    breed_name="")
     assert active()["ps_base_species"] == "Daylily"
     assert json.loads(active()["ps_knobs"])["knob_leaf_scale"] == 90.0
+    assert active()["ps_day"] == 33
+
+
+def test_new_plant_goes_to_the_cursor():
+    SCENE.cursor.location = (1, 2, 3)
+    first, second = add("Daylily"), add("rose")
+    assert tuple(second.location) == (1, 2, 3)
+    assert bpy.context.selected_objects == [second], first
+    SCENE.cursor.location = (0, 0, 0)
+
+
+def test_apply_keeps_place_growth_and_animation():
+    obj, other = add("Daylily", 50), add("rose")
+    obj.location = (5, 6, 7)
+    obj["ps_pct"] = 50.0
+    obj.keyframe_insert('["ps_pct"]', frame=1)
+    animator.refresh_stale_plants()
+    seed = obj["ps_seed"]
+    other.name = "my rose"
+    select(obj, other)
+    PS.load_preset(species_name="blue star grass", apply=True)
+    assert obj.name.startswith("blue_star_grass_") and other.name == "my rose"
+    for plant in (obj, other):
+        assert plant["ps_species"] == "blue star grass"
+        assert plant["ps_maturity"] == 26
+    assert obj["ps_day"] == 13, obj["ps_day"]
+    assert (tuple(obj.location), obj["ps_seed"]) == ((5, 6, 7), seed)
+    assert animator.is_growth_animated(obj)
+    select(obj)
+    PS.save_preset(preset_name="kid2", category="NEW", new_category="Cat")
+    kid = breed(obj)[0]
+    select(kid)
+    PS.save_preset(preset_name="kid2", category="NEW")
+    select(other)
+    PS.load_preset(breed_name="kid2", apply=True)
+    assert other["ps_custom_params"] == kid["ps_custom_params"]
+    PS.load_preset(species_name="rose", breed_name="", apply=True)
+    assert "ps_custom_params" not in other
+
+
+def test_random_seed_and_smooth_act_on_all_selected():
+    a, b, c = add("Daylily"), add("rose"), add("clover")
+    select(a, b)
+    PS.toggle_smooth()
+    PS.random_seed()
+    assert c["ps_seed"] == 280 and (a["ps_seed"], b["ps_seed"]) != (280, 280)
+    assert a["ps_built_seed"] == a["ps_seed"]
+    for obj, smooth in ((a, True), (b, True), (c, False)):
+        assert all(p.use_smooth == smooth for p in obj.data.polygons)
+    PS.toggle_smooth()
+    assert not any(p.use_smooth for p in a.data.polygons)
+
+
+def test_convert_to_mesh():
+    obj = add("Daylily")
+    before = shape(obj)
+    for path, index in (('["ps_day"]', -1), ("location", 0)):
+        obj.keyframe_insert(path, index=index, frame=1)
+    obj.driver_add('["ps_pct"]')
+    PS.convert_to_mesh()
+    assert not [k for k in obj.keys() if k.startswith("ps_")]
+    assert [f.data_path for f in animator.action_fcurves(obj)] == ["location"]
+    assert not obj.animation_data.drivers
+    assert obj not in animator._plants() and shape(obj) == before
+
+
+def test_breeding_row():
+    parent = add("Daylily", 40)
+    parent.location = (3, 1, 0)
+    first, second = breed(parent), breed(parent)
+    assert bpy.context.selected_objects == [parent] and active() == parent
+    assert all(k["ps_day"] <= 40 and k["ps_day"] > 20 for k in first + second)
+    assert first[0]["ps_custom_params"] != second[0]["ps_custom_params"]
+    bpy.context.view_layer.update()
+    row = [operators._x_range(o) for o in [parent] + first + second]
+    assert all(left[1] < right[0] for left, right in zip(row, row[1:])), row
+    assert all(abs(k.location.y - 1) < 1e-6 for k in first + second)
+    SCENE.ps_breeder.in_row = False
+    SCENE.cursor.location = (9, 9, 9)
+    assert all(tuple(k.location) == (9, 9, 9) for k in breed(parent))
+    SCENE.cursor.location = (0, 0, 0)
+    SCENE.ps_breeder.in_row = True
+
+
+def test_wizard_sliders_have_real_types():
+    knobs = SCENE.ps_wizard_knobs
+    obj = add("tomato")  # compound leaves
+    wizard.load_knobs_from_params(operators.base_species_for_object(obj), knobs)
+    params = operators.params_for_object(obj)
+    assert knobs.knob_leaflets == params.pLeaf.compoundNumLeaflets > 1
+    assert isinstance(knobs.knob_leaflets, int)
+    assert isinstance(knobs.knob_pinnate, bool)
+    knobs.knob_pinnate = not knobs.knob_pinnate  # saves onto the active plant
+    assert json.loads(obj["ps_knobs"])["knob_pinnate"] == float(knobs.knob_pinnate)
+    before = shape(obj)
+    animator.refresh_stale_plants()
+    assert obj["ps_built_day"] == obj["ps_day"], before
+
+
+def test_sliders_hold_every_species():
+    """A slider that clips a species' value would deform the plant on the
+    first touch of any other slider."""
+    knobs = SCENE.ps_wizard_knobs
+    clipped = []
+    for species in operators.get_library()[0].species:
+        own = wizard._knobs_to_dict(wizard.load_knobs_to_namespace(species))
+        wizard.load_knobs_from_params(species, knobs)
+        for knob, value in wizard._knobs_to_dict(knobs).items():
+            if isinstance(value, float) and \
+                    abs(value - own[knob]) > 1e-4 * max(1.0, abs(value)):
+                clipped.append((species.name, knob, own[knob]))
+    # fuchsia ships a probability of 30; anything above 1 means 1
+    assert clipped == [("fuchsia", "knob_determinate", 30.0)], clipped
+
+
+def test_zero_sliders_still_draw():
+    for knob in ("knob_flr_main", "knob_petals", "knob_petal_scale",
+                 "knob_leaf_scale"):
+        obj = add("Daylily")
+        set_knob(obj, knob, 0.0)
+        assert obj.name not in animator._poison, animator._poison
+        assert shape(obj)[1] > 0, knob
+
+
+def test_export_params_only_when_needed():
+    folder = os.path.join(HOME, "params_export")
+    SCENE.ps_props.export_dir = folder
+    for plant in animator._plants():
+        bpy.data.objects.remove(plant)
+    plain, edited = add("Daylily"), add("rose")
+    # touching the wizard saves every slider, rounded to 32-bit floats
+    select(plain)
+    wizard.load_knobs_from_obj(plain, SCENE.ps_wizard_knobs)
+    wizard.save_knobs_to_obj(plain, SCENE.ps_wizard_knobs)
+    set_knob(edited, "knob_petals", 9.0)
+    kid = breed(plain)[0]
+    PS.export_plant_config()
+    read = lambda name: json.load(open(os.path.join(folder, name)))  # noqa: E731
+    assert set(read("daylily_280.json")) == {"plant_id", "species", "seed",
+                                             "planted_date"}
+    assert read("rose_280.json")["params"]
+    slug = operators._plant_id(kid["ps_species"], kid["ps_seed"])
+    assert read(slug + ".json")["params"]
 
 
 def test_preset_named_like_a_species_stays_itself():
@@ -120,9 +272,8 @@ def test_mutation_changes_shape():
     assert before  # mutation is proportional: zero stays zero
     for percent, mutates in ((0, False), (100, True)):
         breeder.mutation_scale = percent
-        select(parent)
-        PS.breed()
-        after = operators.params_for_object(active()).pLeaf.petioleAngle
+        kid = breed(parent)[0]
+        after = operators.params_for_object(kid).pLeaf.petioleAngle
         assert (after != before) == mutates, percent
     breeder.mutation_scale = 100
 
@@ -148,9 +299,8 @@ def test_strategy_survives_browsing_sections():
 
 
 def test_edited_breed_keeps_edits():
-    select(add("Daylily"))
-    PS.breed()
-    kid = active()
+    kid = breed(add("Daylily"))[0]
+    select(kid)
     set_knob(kid, "knob_leaf_scale", 150.0)
     assert operators.params_for_object(kid).leafTdoParams.scaleAtFullSize == 150
     PS.save_preset(preset_name="edited", category="NEW")
@@ -227,6 +377,7 @@ def test_broken_plant_is_reported_once():
         animator.refresh_stale_plants()
         animator.refresh_stale_plants()
     assert out.getvalue().count("cannot be rebuilt") == 1
+    assert animator._poison[obj.name], "the panel shows this text"
     assert shape(obj) == good, "a failed rebuild must keep the old mesh"
     bpy.data.objects.remove(obj)
 

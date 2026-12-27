@@ -132,8 +132,8 @@ def test_save_preset_writes_round_trippable_json(ops, save_op):
     # full knob set saved (not just overrides) and the override survived
     assert data["knobs"]["knob_internode_len"] == 77.7
     # round-trip: _params_from_user_preset rebuilds params from the json
-    params, base_name = ops._params_from_user_preset("Test Cat", "My Plant")
-    assert base_name == ""
+    params, base_name, day = ops._params_from_user_preset("Test Cat", "My Plant")
+    assert (base_name, day) == ("", 60)
     assert params.pInternode.lengthAtOptimalFinalBiomassAndExpansion_mm == 77.7
 
 
@@ -198,6 +198,7 @@ def test_export_writes_one_config_per_plant(ops, export_op):
         data = json.load(f)
     assert data["plant_id"] == "daylily_1"
     assert data["species"] == "Daylily"
+    assert "params" not in data  # species + seed describe it completely
     assert data["seed"] == 1
     assert data["planted_date"] == (today - timedelta(days=10)).isoformat()
 

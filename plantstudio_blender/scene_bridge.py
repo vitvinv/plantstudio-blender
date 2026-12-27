@@ -144,6 +144,13 @@ def _draw_to_buffer(plant):
     return buffer
 
 
+def set_smooth(mesh, smooth):
+    if len(mesh.polygons):  # empty foreach_set writes corrupt mesh memory
+        mesh.polygons.foreach_set("use_smooth",
+                                  [smooth] * len(mesh.polygons))
+        mesh.update()
+
+
 def _fill_mesh(obj, mesh, buffer):
     """Write drawn geometry and materials into an empty mesh."""
     # guard: from_pydata with zero polygons leaves the mesh in a state that
@@ -151,6 +158,8 @@ def _fill_mesh(obj, mesh, buffer):
     # plants legitimately draw nothing)
     if buffer.faces:
         mesh.from_pydata(orient_vertices(buffer.vertices), [], buffer.faces)
+        if obj.get("ps_smooth"):
+            set_smooth(mesh, True)
     mesh.update()
     _sync_materials(obj, mesh, buffer.face_part_ids, buffer.face_colors)
 

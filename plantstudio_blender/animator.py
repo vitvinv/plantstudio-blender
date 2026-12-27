@@ -10,6 +10,8 @@ keyed or driven; see reconcile_growth(). Refresh paths:
   was edited directly, and the active plant after wizard knob edits
 """
 
+import sys
+
 import bpy
 
 from .scene_bridge import is_plant as _is_plant, plants as _plants
@@ -19,9 +21,9 @@ try:
 except AttributeError:
     _persistent = lambda fn: fn  # bpy-stubbed tests import this module headless
 
-# plants whose rebuild raised: skip until their data changes, so one bad
-# plant can't retry-crash every frame
-_poison = set()
+# plants whose rebuild raised (name -> error): skip until their data changes,
+# so one bad plant can't retry-crash every frame. The panel shows the error.
+_poison = {}
 
 
 def _active_plant():
@@ -31,6 +33,21 @@ def _active_plant():
 
 
 _GROWTH_PATHS = ('["ps_day"]', '["ps_pct"]', '["ps_seed"]')
+
+
+def action_fcurves(obj):
+    """The f-curves that animate this object ([] when it has no action)."""
+    ad = obj.animation_data
+    action = ad.action if ad is not None else None
+    if action is None:
+        return []
+    if hasattr(action, "layers"):  # Blender 4.4+ slotted actions: no action.fcurves
+        if ad.action_slot is None:
+            return []
+        from bpy_extras import anim_utils
+        channelbag = anim_utils.action_get_channelbag_for_slot(action, ad.action_slot)
+        return channelbag.fcurves if channelbag else []
+    return action.fcurves
 
 
 def is_growth_animated(obj):
@@ -43,18 +60,7 @@ def is_growth_animated(obj):
         return False
     if any(d.data_path in _GROWTH_PATHS for d in ad.drivers):
         return True
-    action = ad.action
-    if action is None:
-        return False
-    if hasattr(action, "layers"):  # Blender 4.4+ slotted actions: no action.fcurves
-        if ad.action_slot is None:
-            return False
-        from bpy_extras import anim_utils
-        channelbag = anim_utils.action_get_channelbag_for_slot(action, ad.action_slot)
-        fcurves = channelbag.fcurves if channelbag else ()
-    else:
-        fcurves = action.fcurves
-    return any(f.data_path in _GROWTH_PATHS for f in fcurves)
+    return any(f.data_path in _GROWTH_PATHS for f in action_fcurves(obj))
 
 
 def reconcile_growth(obj):
@@ -125,8 +131,8 @@ def rebuild_plant_at_day(obj):
                              tdo_library=tdo_lib)
         plant.growTo(day)
         rebuild_plant_mesh(obj, plant)
-    except Exception:
-        _poison.add(obj.name)
+    except Exception as e:
+        _poison[obj.name] = str(e)
         raise
     from .core.growth import PCT_PROP, pct_for_days
     obj["ps_day"] = plant.age
@@ -135,14 +141,14 @@ def rebuild_plant_at_day(obj):
     obj[PCT_PROP] = pct_for_days(plant.age, obj["ps_maturity"])
     obj["ps_built_day"] = plant.age
     obj["ps_built_seed"] = seed
-    _poison.discard(obj.name)
+    _poison.pop(obj.name, None)
     return obj
 
 
 def _report_failed(obj):
     """Say why a plant stopped rebuilding (once: it is skipped afterwards)."""
     import traceback
-    _poison.add(obj.name)
+    _poison[obj.name] = str(sys.exc_info()[1])
     print(f"PlantStudio: '{obj.name}' cannot be rebuilt and is frozen until "
           f"its settings change:")
     traceback.print_exc()

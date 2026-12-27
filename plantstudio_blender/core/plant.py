@@ -269,35 +269,6 @@ class PdPlant:
 
     # ── helpers ──
 
-    def countMeristems(self):
-        self._apicalMeristemCount = 0
-        self._axillaryMeristemCount = 0
-        traverser = PdTraverser(self)
-
-        def count_part(part):
-            if part.getName() == "meristem":
-                if part.isApical:
-                    self._apicalMeristemCount += 1
-                else:
-                    self._axillaryMeristemCount += 1
-
-        if self.firstPhytomer is not None:
-            stack = [self.firstPhytomer]
-            seen = set()
-            while stack:
-                part = stack.pop()
-                if part is None or id(part) in seen:
-                    continue
-                seen.add(id(part))
-                count_part(part)
-                stack.append(part.leftBranchPlantPart)
-                stack.append(part.rightBranchPlantPart)
-                stack.append(part.nextPlantPart)
-                stack.append(part.leftLeaf)
-                stack.append(part.rightLeaf)
-                if hasattr(part, "flowers"):
-                    stack.extend(part.flowers)
-
     def draw(self, turtle):
         self.turtle = turtle
         from .meristem import kActivityDraw

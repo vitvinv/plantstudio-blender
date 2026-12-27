@@ -208,14 +208,6 @@ def resolve_tdo(plant, tdo, owner=None):
     return tdo
 
 
-class DrawContext:
-    """Holds state while drawing a plant."""
-
-    def __init__(self, turtle):
-        self.turtle = turtle
-        self.materials = {}  # name -> color
-
-
 def draw_plant(plant, turtle):
     """Draw the whole plant into the turtle's mesh buffer."""
     plant.turtle = turtle
