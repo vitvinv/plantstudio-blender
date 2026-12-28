@@ -10,7 +10,7 @@ import sys
 bl_info = {
     "name": "PlantStudio-Blender",
     "author": "Kurtz-Fernhout Software (ported)",
-    "version": (0, 8, 0),
+    "version": (0, 9, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > PlantStudio-Blender",
     "description": "PlantStudio-Blender plant growth simulator with a live wizard and config export",
@@ -85,6 +85,8 @@ def _purge_submodules():
     for name in list(sys.modules):
         if name.startswith(prefix):
             del sys.modules[name]
+            # "from . import poser" would find the old module here
+            globals().pop(name[len(prefix):], None)
 
 
 def _clear_runtime_state(bpy):

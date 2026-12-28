@@ -29,6 +29,8 @@ import numpy as np  # noqa: E402
 import plantstudio_blender  # noqa: E402
 
 plantstudio_blender.register()
+plantstudio_blender.unregister()  # everything below also has to work after
+plantstudio_blender.register()    # the add-on was switched off and on
 from plantstudio_blender import (animator, importer, operators, poser,  # noqa: E402
                                  param_panel, picker, scene_bridge, ui_panel,
                                  wizard)
@@ -599,6 +601,25 @@ def test_part_under_a_ray():
         middle = sum(map(Vector, corners), Vector()) / 3
         assert shape.part_on_ray(middle - ahead * 500, ahead) == \
             shape.part_on_ray(middle - ahead, ahead)
+
+
+def test_colors_stay_on_the_posed_part():
+    """What the Posing tool draws over the plant is where the mesh is, also
+    between an edit and the rebuild of the mesh."""
+    def shown():
+        return [tuple(p) for p in poser._shape(obj).points.tolist()]
+
+    obj = add("Daylily")
+    PS.pick_part(part=leaves(obj)[1])
+    before = places(obj)
+    assert shown() == before
+    SCENE.ps_pose.bend = 0.5  # no waiting for the timer
+    posed = places(obj)
+    assert shown() == posed != before
+    obj["ps_day"] = 40
+    assert shown() == places(obj) == posed
+    animator.refresh_stale_plants()
+    assert shown() == places(obj) != posed
 
 
 def test_sliders_take_no_keyframes():

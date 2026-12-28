@@ -83,7 +83,7 @@ def is_growth_animated(obj):
     return any(f.data_path in _GROWTH_PATHS for f in action_fcurves(obj))
 
 
-def _is_stale(obj, day):
+def is_stale(obj, day):
     """True when the mesh was built from another age, seed or stem shape."""
     sides = obj.get("ps_stem_sides", STEM_SIDES)
     return (int(obj.get("ps_built_day", -2)) != day
@@ -105,7 +105,7 @@ def reconcile_growth(obj):
     day = max(0, int(obj.get("ps_day", 0)))
     maturity = int(obj.get("ps_maturity", 0) or 0)
     if maturity <= 0:  # legacy object: no pct mirror, days-only staleness
-        return rebuild_plant_at_day(obj) if _is_stale(obj, day) else None
+        return rebuild_plant_at_day(obj) if is_stale(obj, day) else None
     built_day = int(obj.get("ps_built_day", -2))
     if built_day < 0:  # knob edit / never built: just rebuild (old behavior)
         return rebuild_plant_at_day(obj)
@@ -124,7 +124,7 @@ def reconcile_growth(obj):
     else:
         # ps_day moved (or nothing moved) — mirror it into ps_pct
         obj[PCT_PROP] = pct_for_days(day, maturity)
-    return rebuild_plant_at_day(obj) if _is_stale(obj, day) else None
+    return rebuild_plant_at_day(obj) if is_stale(obj, day) else None
 
 
 def _moved(obj):

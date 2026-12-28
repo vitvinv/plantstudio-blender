@@ -17,7 +17,7 @@ from bpy.props import BoolProperty, FloatProperty, IntProperty
 from bpy.types import Operator, PropertyGroup, WorkSpaceTool
 
 from .animator import (_active_plant, _poison, drawing_key, drawn_plant,
-                       grown_plant, growth_key, mark_edited)
+                       grown_plant, growth_key, is_stale, mark_edited)
 from .core import posing
 from .icons import icon
 from .scene_bridge import (STEM_SIDES, draw_to_buffer, is_plant,
@@ -67,8 +67,9 @@ def _store(obj, poses):
     elif "ps_poses" in obj:
         del obj["ps_poses"]
     mark_edited(obj)
-    from .wizard import _ensure_timer
+    from .wizard import _ensure_timer, _timer_cb
     _ensure_timer()
+    _timer_cb()  # now: the part follows the slider without a delay
 
 
 # ── sliders of the picked part ──
@@ -246,14 +247,18 @@ class _Shape:
         return found
 
 
-_shape_of = (None, None)  # (what it was made from, _Shape)
+_shape_of = (None, None, "")  # (what it was made from, _Shape, plant's name)
 
 
 def _shape(obj):
+    """What the mesh of the plant shows. After an edit that is the old shape
+    until the timer rebuilds the mesh: the colors must not run ahead of it."""
     global _shape_of
     key = drawing_key(obj)
-    if _shape_of[0] != key:
-        _shape_of = (key, _Shape(obj))
+    if _shape_of[0] != key and not (
+            _shape_of[2] == obj.name
+            and is_stale(obj, max(0, int(obj.get("ps_day", 0))))):
+        _shape_of = (key, _Shape(obj), obj.name)
     return _shape_of[1]
 
 
@@ -509,7 +514,8 @@ def start():
 
 def stop():
     global _handler, _posed, _shape_of
-    _posed = _shape_of = (None, None)
+    _posed = (None, None)
+    _shape_of = (None, None, "")
     if _handler is None:
         return
     bpy.types.SpaceView3D.draw_handler_remove(_handler, 'WINDOW')

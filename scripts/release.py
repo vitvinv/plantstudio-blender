@@ -214,6 +214,11 @@ FRIENDLY_CHANGES = {
 }
 
 
+# A release that came out right after another one repeats its list: the
+# "latest" page is the only one most people open.
+ALSO_NEW = {"0.9.0": ("0.8.0", "Also new since 0.7.0")}
+
+
 def release_notes(version: str) -> str:
     changes = FRIENDLY_CHANGES.get(version)
     if changes is None:
@@ -224,6 +229,10 @@ def release_notes(version: str) -> str:
             log = run(["git", "log", "--oneline", "-20"]).stdout.strip()
         changes = log.splitlines() or [f"Initial release of version {version}."]
     bullets = "\n".join(f"- {c}" for c in changes)
+    if version in ALSO_NEW:
+        earlier, title = ALSO_NEW[version]
+        bullets += f"\n\n## {title}\n\n" + "\n".join(
+            f"- {c}" for c in FRIENDLY_CHANGES[earlier])
     return (
         "I hope you enjoy this tool as much as I do. Have fun!\n\n"
         f"## What's New\n\n{bullets}\n\n"
