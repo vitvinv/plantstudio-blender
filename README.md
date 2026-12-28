@@ -24,7 +24,7 @@ A fair warning: I'm not a programmer. I made this add-on with the help of a codi
 2. Drag the zip into the Blender window and click **Install**. (Or: Edit → Preferences → Add-ons → Install from Disk.)
 3. Make sure "PlantStudio-Blender" is enabled, then press **N** in the 3D viewport and open the *PlantStudio-Blender* tab.
 
-Needs Blender 4.2 or newer. Version 0.9.0 was tested on 4.5 LTS and 5.3. No external Python packages.
+Needs Blender 4.2 or newer. Version 0.9.0 was tested on 4.2 LTS, 4.5 LTS and 5.3. No external Python packages.
 
 ## Quick start
 
