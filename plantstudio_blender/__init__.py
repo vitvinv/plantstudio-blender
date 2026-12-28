@@ -7,8 +7,6 @@ modules are loaded only while the extension is registered.
 import sys
 
 
-PACKAGE_VERSION = "0.8.0"
-
 bl_info = {
     "name": "PlantStudio-Blender",
     "author": "Kurtz-Fernhout Software (ported)",
@@ -67,8 +65,15 @@ def _free_loaded_pictures():
             module.free_pictures()
 
 
+def _remove_loaded_tool():
+    module = sys.modules.get(f"{__name__}.poser")
+    if module:
+        module.stop()
+
+
 def _remove_scene_properties(bpy):
-    for name in ("ps_props", "ps_wizard_knobs", "ps_breeder", "ps_params"):
+    for name in ("ps_props", "ps_wizard_knobs", "ps_breeder", "ps_params",
+                 "ps_pose"):
         try:
             delattr(bpy.types.Scene, name)
         except AttributeError:
@@ -85,6 +90,7 @@ def _purge_submodules():
 def _clear_runtime_state(bpy):
     _cancel_loaded_timers()
     _free_loaded_pictures()
+    _remove_loaded_tool()
     _unregister_loaded_handlers(bpy)
     _unregister_loaded_classes(bpy)
     _remove_scene_properties(bpy)
@@ -103,7 +109,8 @@ def register():
                            _depsgraph_load_active_knobs)
     from .operators import (PS_OT_load_preset,
                             PS_OT_save_preset, PS_OT_random_seed,
-                            PS_OT_toggle_smooth, PS_OT_convert_to_mesh,
+                            PS_OT_toggle_smooth, PS_OT_toggle_uv,
+                            PS_OT_convert_to_mesh,
                             PS_OT_growth_stages,
                             PS_OT_render_growth, PS_OT_render_growth_cancelled,
                             PS_OT_export_plant_config, PS_OT_breed,
@@ -113,6 +120,9 @@ def register():
                            _upgrade_opened_file)
     from .wizard import PSWizardKnobs
     from .param_panel import PSParams
+    from . import poser
+    from .importer import PS_FH_pla, PS_OT_import_pla
+    from .shapes import PS_OT_shape_from_mesh
     from .picker import (PS_MT_add, PS_MT_apply, PS_OT_gallery,
                          PS_OT_watch_picture, register_group_menus)
 
@@ -121,15 +131,25 @@ def register():
         PSBreederProps,
         PSWizardKnobs,
         PSParams,
+        poser.PSPose,
         PS_MT_add,
         PS_MT_apply,
         PS_PT_panel,
         PS_OT_load_preset,
         PS_OT_gallery,
         PS_OT_watch_picture,
+        PS_OT_import_pla,
+        PS_FH_pla,
+        PS_OT_shape_from_mesh,
+        poser.PS_OT_pose_tool,
+        poser.PS_OT_point_at_part,
+        poser.PS_OT_pick_part,
+        poser.PS_OT_hide_part,
+        poser.PS_OT_reset_pose,
         PS_OT_save_preset,
         PS_OT_random_seed,
         PS_OT_toggle_smooth,
+        PS_OT_toggle_uv,
         PS_OT_growth_stages,
         PS_OT_convert_to_mesh,
         PS_OT_render_growth,
@@ -142,9 +162,11 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
     register_group_menus()
+    poser.start()
     bpy.types.Scene.ps_props = bpy.props.PointerProperty(type=PSProperties)
     bpy.types.Scene.ps_wizard_knobs = bpy.props.PointerProperty(type=PSWizardKnobs)
     bpy.types.Scene.ps_params = bpy.props.PointerProperty(type=PSParams)
+    bpy.types.Scene.ps_pose = bpy.props.PointerProperty(type=poser.PSPose)
     bpy.types.Scene.ps_breeder = bpy.props.PointerProperty(type=PSBreederProps)
     if _depsgraph_load_active_knobs not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_depsgraph_load_active_knobs)

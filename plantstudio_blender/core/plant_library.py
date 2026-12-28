@@ -114,10 +114,6 @@ class SpeciesLibrary:
         return {g: sorted(names, key=str.lower)
                 for g, names in sorted(groups.items())}
 
-    def embedded_tdo_names(self):
-        """Names of species-embedded 3D objects (may exceed library names)."""
-        return list(self.embedded_tdos.keys())
-
     def get(self, name):
         return self._by_name.get(name)
 

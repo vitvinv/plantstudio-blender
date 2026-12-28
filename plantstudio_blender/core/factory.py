@@ -1,13 +1,9 @@
 """Plant factory — build a simulation-ready PdPlant from a parsed species."""
 
-import os
 from .pla_parser import PlantSpecies
 from .normalize import normalize_params
 from .plant import PdPlant
 from .tdo_parser import TdoLibrary
-
-DEFAULT_TDO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
-                                "data", "3D object library.tdo")
 
 
 def create_plant(species, seed=None, maxPartsPerPlant=20000, tdo_library=None):

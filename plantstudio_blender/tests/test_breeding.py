@@ -77,12 +77,13 @@ def test_strategy_json_round_trip():
     strategy.mutationStrengths[3] = 17
     strategy.firstPlantWeights[5] = 72
     strategy.getNonNumericalParametersFrom = 2
-    strategy.mutateAndBlendColorValues = False
+    strategy.colorStrengths, strategy.colorWeights = [5] * 30, [100] * 30
     clone = PdBreedingStrategy.from_dict(json.loads(json.dumps(strategy.to_dict())))
     assert clone.mutationStrengths == strategy.mutationStrengths
     assert clone.firstPlantWeights == strategy.firstPlantWeights
     assert clone.getNonNumericalParametersFrom == 2
-    assert clone.mutateAndBlendColorValues is False
+    assert clone.colorStrengths == strategy.colorStrengths
+    assert clone.colorWeights == strategy.colorWeights
     # partial / empty data falls back to defaults, never crashes
     assert PdBreedingStrategy.from_dict({}).firstPlantWeights[0] == 50
     assert PdBreedingStrategy.from_dict(None).mutationStrengths[0] == 0
@@ -234,7 +235,7 @@ def test_boolean_copied_per_rule():
     assert get_value(breed(a, b, strategy, _rng(1)), entry) is False
 
 
-def test_tdo_copied_from_chosen_parent_by_name():
+def test_tdo_copied_from_chosen_parent():
     lib = _species()
     a = lib.get("Daylily")
     b = None
@@ -257,8 +258,8 @@ def test_tdo_copied_from_chosen_parent_by_name():
     child = breed(a.params, b.params, strategy, _rng(1))
     value = get_value(child, entry)
     assert breeding._tdo_name(value) == b_name
-    # TDO references are names, never deep-copied geometry instances
-    assert isinstance(value, str)
+    # the object itself: a mesh of the user is in no library to look up
+    assert value is get_value(b.params, entry)
 
 
 def test_single_parent_mutation_changes_numerics():
@@ -276,7 +277,6 @@ def test_single_parent_zero_mutation_is_identity():
     normalize_params(a)
     strategy = PdBreedingStrategy()
     strategy.mutationStrengths = [0] * 30
-    strategy.mutateAndBlendColorValues = False  # else colors still mutate
     child = breed(a, None, strategy, _rng(280))
     before = params_to_dict(a)
     after = params_to_dict(child)

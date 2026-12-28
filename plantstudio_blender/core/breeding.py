@@ -6,11 +6,10 @@ parent params objects:
 - numeric params (float / smallint): blend by the section's parent weight,
   then Gaussian-mutate with stdDev = 0.5 * value * strength% (12-draw
   randomNormalWithStdDev), then clamp to the registry lo/hi bounds.
-- non-numeric params (boolean / enum / SCurve float / 3D object / color when
-  color blending is off): copied whole from the parent picked by the
-  strategy's getNonNumericalParametersFrom rule (6 rules, ubrstrat.pas).
-- color params: blend + mutate (stdDev reduced 10x vs other params) when the
-  strategy mutates colors, else non-numeric copy.
+- non-numeric params (boolean / enum / SCurve float / 3D object): copied whole
+  from the parent picked by the strategy's getNonNumericalParametersFrom rule
+  (6 rules, ubrstrat.pas).
+- color params: blend + mutate, not the way the original does (_breed_color).
 - longint / header params: skipped (the random seed "shouldn't really be
   bred" — original comment).
 
@@ -36,8 +35,7 @@ kFromPlantWithGreaterWeightForSectionIfEqualChooseRandomly = 5
 
 kMaxBreedingSections = 30
 kMediumMutation = 60   # udomain.pas.py defaults (low=20, medium=60, high=100)
-kLowMutation = 20
-COLOR_MASK = 0xFFFFFF  # Delphi TColorRef range
+COLOR_SPREAD = 0.25  # of the color range, at mutation strength 100
 
 _SECTIONS = None
 _BY_ID = None
@@ -64,22 +62,23 @@ class PdBreedingStrategy:
         self.firstPlantWeights = [50] * kMaxBreedingSections
         self.getNonNumericalParametersFrom = \
             kFromPlantWithGreaterWeightForSectionIfEqualChooseRandomly
-        self.mutateAndBlendColorValues = True
-        # stored for .strat compatibility; choosing TDOs randomly from the
-        # library is deferred (offspring inherit the chosen parent's objects)
-        self.chooseTdosRandomlyFromCurrentLibrary = True
+        # strengths and weights of the colors only, one per section like the
+        # two lists above; None: the same as for the rest of the section
+        self.colorStrengths = None
+        self.colorWeights = None
         if medium:
             # Breeding Room default: medium variation everywhere (ugener)
             self.mutationStrengths = [kMediumMutation] * kMaxBreedingSections
 
     def to_dict(self):
+        colors = {} if self.colorStrengths is None else {
+            "colorStrengths": self.colorStrengths,
+            "colorWeights": self.colorWeights}
         return {
+            **colors,
             "mutationStrengths": self.mutationStrengths,
             "firstPlantWeights": self.firstPlantWeights,
             "getNonNumericalParametersFrom": self.getNonNumericalParametersFrom,
-            "mutateAndBlendColorValues": self.mutateAndBlendColorValues,
-            "chooseTdosRandomlyFromCurrentLibrary":
-                self.chooseTdosRandomlyFromCurrentLibrary,
         }
 
     @classmethod
@@ -93,10 +92,9 @@ class PdBreedingStrategy:
         strategy.getNonNumericalParametersFrom = int(
             data.get("getNonNumericalParametersFrom",
                      strategy.getNonNumericalParametersFrom))
-        strategy.mutateAndBlendColorValues = bool(
-            data.get("mutateAndBlendColorValues", True))
-        strategy.chooseTdosRandomlyFromCurrentLibrary = bool(
-            data.get("chooseTdosRandomlyFromCurrentLibrary", True))
+        if "colorStrengths" in data:
+            strategy.colorStrengths = [int(v) for v in data["colorStrengths"]]
+            strategy.colorWeights = [int(v) for v in data["colorWeights"]]
         return strategy
 
 
@@ -311,16 +309,18 @@ def _write_tdo_value(container, attr, ftype, value):
     _write_attr(container, attr, value, isinstance(container, dict))
 
 
-def _pack_color(color):
-    r, g, b = color[:3]
-    return float((int(r) & 0xFF) | ((int(g) & 0xFF) << 8) | ((int(b) & 0xFF) << 16))
+def _breed_color(a, b, weight, strength, rng):
+    """Blend and mutate red, green and blue each on its own.
 
-
-def _unpack_color(value):
-    value = int(round(max(0.0, min(float(COLOR_MASK), value))))
-    # ponytail: clamp instead of Delphi DWORD wraparound — a wrap can only
-    # come from an extreme mutation draw and would just invert channels
-    return (value & 0xFF, (value >> 8) & 0xFF, (value >> 16) & 0xFF)
+    The original does it with the color packed into one number, where a small
+    change of blue is a random red and green: no strength gives a slightly
+    different color."""
+    share = weight / 100.0
+    mixed = a if b is None else [x * share + y * (1.0 - share)
+                                 for x, y in zip(a, b)]
+    std_dev = 255 * COLOR_SPREAD * strength / 100.0
+    return tuple(min(255, max(0, round(rng.randomNormalWithStdDev(c, std_dev))))
+                 for c in mixed[:3])
 
 
 def _tdo_name(value):
@@ -377,21 +377,16 @@ def _breed_field(breeder, offspring, params_a, params_b, entry, section_index):
         set_value(offspring, entry, new_value)
         return
 
-    if ftype == 3 and strategy.mutateAndBlendColorValues:
-        first_color = _pack_color(a_value)
-        result = first_color
-        if params_b is not None:
-            second_color = _pack_color(get_value(params_b, entry))
-            weight = strategy.firstPlantWeights[section_index] / 100.0
-            result = first_color * weight + second_color * (1.0 - weight)
-        strength = strategy.mutationStrengths[section_index]
-        mutation = strength if strength > 0 else kLowMutation
-        std_frac = mutation / 100.0 * 0.1  # colors mutate at 10% of normal
-        result = rng.randomNormalWithStdDev(result, result * std_frac)
-        set_value(offspring, entry, _unpack_color(result))
+    if ftype == 3:
+        b_value = None if params_b is None else get_value(params_b, entry)
+        weights = strategy.colorWeights or strategy.firstPlantWeights
+        strengths = strategy.colorStrengths or strategy.mutationStrengths
+        set_value(offspring, entry, _breed_color(
+            a_value, b_value, weights[section_index],
+            strengths[section_index], rng))
         return
 
-    # non-numeric: boolean / enum / SCurve float / 3D object / unblended color
+    # non-numeric: boolean / enum / SCurve float / 3D object
     if params_b is None:
         return  # offspring is parent A's deepcopy already
     from_first = _pick_parent(breeder, strategy, section_index)
@@ -400,12 +395,6 @@ def _breed_field(breeder, offspring, params_a, params_b, entry, section_index):
     b_value = get_value(params_b, entry)
     if b_value is None:
         return
-    if ftype == 5:
-        b_value = _tdo_name(b_value)
-        if b_value is None:
-            return
-    if ftype == 3:
-        b_value = tuple(b_value)
     set_value(offspring, entry, b_value)
 
 
@@ -424,7 +413,8 @@ def canonical_value(entry, value):
         # differs (the audit-2026-11-01 lesson: 9 embedded names collide)
         from .tdo_parser import Tdo
         if isinstance(value, Tdo):
-            return {"tdo_name": value.name or "",
+            return {**({"uvs": value.uvs} if value.uvs else {}),
+                    "tdo_name": value.name or "",
                     "points": [[float(x), float(y), float(z)]
                                for x, y, z in value.points],
                     "triangles": [[int(i), int(j), int(k)]
@@ -493,7 +483,8 @@ def apply_values(params, data):
             from .tdo_parser import Tdo
             value = Tdo(value.get("tdo_name", ""),
                         [tuple(p) for p in value.get("points", [])],
-                        [tuple(t) for t in value.get("triangles", [])])
+                        [tuple(t) for t in value.get("triangles", [])],
+                        value.get("uvs"))
         set_value(params, entry, value)
     normalize_params(params)
     return params

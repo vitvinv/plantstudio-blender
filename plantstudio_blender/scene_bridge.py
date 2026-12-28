@@ -235,12 +235,12 @@ def set_stem_sides(obj, sides):
                                    "rounder and make a heavier mesh")
 
 
-def _draw_to_buffer(plant, stem_sides):
-    buffer = MeshBuffer()
+def draw_to_buffer(plant, stem_sides, uvs=False, show_hidden=False):
+    buffer = MeshBuffer(uvs)
     turtle = MeshTurtle(buffer)
     turtle.stemSides = max(3, min(20, int(stem_sides)))
     turtle.setScale_pixelsPerMm(0.001)  # mm -> meters
-    draw_plant(plant, turtle)
+    draw_plant(plant, turtle, show_hidden)
     return buffer
 
 
@@ -258,6 +258,10 @@ def _fill_mesh(obj, mesh, buffer):
     # plants legitimately draw nothing)
     if buffer.faces:
         mesh.from_pydata(orient_vertices(buffer.vertices), [], buffer.faces)
+        if buffer.face_uvs:
+            layer = mesh.uv_layers.new(name="UVMap")
+            layer.uv.foreach_set("vector", [c for corners in buffer.face_uvs
+                                            for c in corners])
         if obj.get("ps_smooth"):
             set_smooth(mesh, True)
     mesh.update()
@@ -266,7 +270,7 @@ def _fill_mesh(obj, mesh, buffer):
 
 def build_mesh_object(plant, name):
     """Build a bpy mesh object from a grown plant."""
-    buffer = _draw_to_buffer(plant, STEM_SIDES)
+    buffer = draw_to_buffer(plant, STEM_SIDES)
     mesh = bpy.data.meshes.new(name)
     if not buffer.faces:
         mesh.use_fake_user = True
@@ -279,9 +283,11 @@ def plant_object_name(species, seed):
     return f"{species.replace(' ', '_')}_{seed}"
 
 
-def build_plant_object(species, seed, day, collection, tdo_library):
+def build_plant_object(species, seed, day, collection, tdo_library,
+                       poses=None):
     """Grow + build + link a plant object. Returns the bpy object."""
     plant = create_plant(species, seed=seed, tdo_library=tdo_library)
+    plant.poses = poses or {}
     plant.growTo(day)
     day = plant.age  # growTo clamps to ageAtMaturity (matches original)
     sp_name = getattr(species, "name", "plant")
@@ -346,6 +352,7 @@ def _purge_pending_meshes():
 def rebuild_plant_mesh(obj, plant):
     """
     Rebuild the mesh of an existing plant object in place (no new object).
+    Returns the MeshBuffer it was made from.
 
     The object's own mesh datablock is rewritten (clear_geometry +
     from_pydata): no obj.data assignment and no temp meshes. Swapping
@@ -358,7 +365,8 @@ def rebuild_plant_mesh(obj, plant):
     """
     # draw BEFORE clearing: a rebuild that raises mid-draw must leave the
     # previous (correct) mesh, not an empty (vanished) plant
-    buffer = _draw_to_buffer(plant, obj.get("ps_stem_sides", STEM_SIDES))
+    buffer = draw_to_buffer(plant, obj.get("ps_stem_sides", STEM_SIDES),
+                            bool(obj.get("ps_uv")))
     mesh = obj.data
     fresh = mesh is None or mesh.users != 1  # shared/missing data: swap path
     if fresh:
@@ -382,4 +390,4 @@ def rebuild_plant_mesh(obj, plant):
             _pending_purge.append(old.name)
             _schedule_purge()
 
-    return obj
+    return buffer

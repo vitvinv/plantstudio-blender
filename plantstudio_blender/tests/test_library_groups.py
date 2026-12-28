@@ -44,11 +44,11 @@ def test_every_icon_is_drawn():
     for node in ast.parse(source).body:  # the module itself needs Blender
         if isinstance(node, ast.Assign) and node.targets[0].id.isupper():
             names[node.targets[0].id] = ast.literal_eval(node.value)
-    used = {"dice", "stages", names["OTHER_GROUP"], *names["STEPS"],
+    used = {"dice", "stages", "pose", names["OTHER_GROUP"], *names["STEPS"],
             *names["GROUPS"].values()}
     assert set(names["GROUPS"]) <= set(LIB.menu_groups())
-    icons = {fn[:-4] for fn in os.listdir(os.path.join(DATA_DIR, "icons"))}
-    assert icons == used
+    icons = set(os.listdir(os.path.join(DATA_DIR, "icons")))
+    assert icons == {f"{name}.png" for name in used} | {"pose_tool.dat"}
 
 
 def test_community_names_are_free():

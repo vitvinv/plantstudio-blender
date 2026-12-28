@@ -17,10 +17,35 @@ class AssetError(Exception):
 
 
 class Tdo:
-    def __init__(self, name, points, triangles):
+    def __init__(self, name, points, triangles, uvs=None):
         self.name = name
         self.points = points          # list of (x, y, z)
         self.triangles = triangles    # list of (i, j, k) 1-based indices
+        # texture position of every triangle's corners, (u, v) * 3, of a mesh
+        # that has a UV map; None: corner_uvs() works them out
+        self.uvs = uvs
+        self._fitted_uvs = None
+
+    def corner_uvs(self):
+        """The shape spread over a whole square picture: the stem end is at
+        its bottom, the tip at its top, the front faces the viewer."""
+        if self.uvs is not None:
+            return self.uvs
+        if self._fitted_uvs is None and self.triangles:
+            used = [self.points[i - 1]
+                    for i in {i for tri in self.triangles for i in tri}]
+            # shapes grow along -Y and many of them also bend along Z
+            _, tip_y, tip_z = max(used, key=lambda p: p[1] ** 2 + p[2] ** 2)
+            along = [p[1] * tip_y + p[2] * tip_z for p in used]
+            across = [-p[0] for p in used]
+            left, low = min(across), min(along)
+            width = (max(across) - left) or 1.0
+            height = (max(along) - low) or 1.0
+            self._fitted_uvs = [tuple(uv for i in tri for uv in (
+                (-self.points[i - 1][0] - left) / width,
+                (self.points[i - 1][1] * tip_y + self.points[i - 1][2] * tip_z
+                 - low) / height)) for tri in self.triangles]
+        return self._fitted_uvs or []
 
     def __repr__(self):
         return f"Tdo({self.name!r}, {len(self.points)} pts, {len(self.triangles)} tris)"

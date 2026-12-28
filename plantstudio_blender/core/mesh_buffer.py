@@ -8,12 +8,17 @@ PIPE_FACES = 3
 
 
 class MeshBuffer:
-    def __init__(self):
+    def __init__(self, uvs=False):
         self.vertices = []   # list of (x, y, z)
         self.faces = []      # list of [i, j, k]
         self.face_colors = []  # list of (r, g, b) 0-255 per face
         # per-face part tag (kExportPart* id or None), parallel to faces
         self.face_part_ids = []
+        # texture positions of each face's corners (u, v) * 3, parallel to
+        # faces; None: not wanted
+        self.face_uvs = [] if uvs else None
+        self._pipe_end = (None, 0.0)  # (stroke id, its texture height so far)
+        self.owners = []  # (first face, number of the plant part) of each run
         self.back_colors = {}  # part id -> (r, g, b) of the faces' back side
         # part id applied to geometry emitted next (set by draw primitives)
         self.current_part_id = None
@@ -23,16 +28,9 @@ class MeshBuffer:
         self.triangle_set_records = []
         self._index = {}
 
-    def clear(self):
-        self.vertices = []
-        self.faces = []
-        self.face_colors = []
-        self.face_part_ids = []
-        self.back_colors = {}
-        self.current_part_id = None
-        self.pipe_records = []
-        self.triangle_set_records = []
-        self._index = {}
+    def start_part(self, number):
+        """The next faces belong to this part of the plant (its partID)."""
+        self.owners.append((len(self.faces), number))
 
     def add_point(self, x, y, z):
         """Add a vertex (deduplicated) and return its index."""
@@ -44,11 +42,7 @@ class MeshBuffer:
             self._index[key] = idx
         return idx
 
-    def add_triangle(self, p0, p1, p2, color):
-        self.add_face(self.add_point(*p0), self.add_point(*p1),
-                      self.add_point(*p2), tuple(color))
-
-    def add_face(self, i0, i1, i2, color):
+    def add_face(self, i0, i1, i2, color, uv=None):
         """Add a triangle by vertex index; welded-away (zero-area) ones are
         dropped. Index each point once and call this in hot loops: add_point
         is the expensive part of drawing."""
@@ -57,6 +51,8 @@ class MeshBuffer:
         self.faces.append([i0, i1, i2])
         self.face_colors.append(color)
         self.face_part_ids.append(self.current_part_id)
+        if self.face_uvs is not None:
+            self.face_uvs.append(uv)
 
     @staticmethod
     def _perpendicular_basis(dx, dy, dz):
@@ -92,8 +88,7 @@ class MeshBuffer:
         return pts
 
     def add_pipe(self, center_start, center_end, radius_start, radius_end, faces, color,
-                 basis_start=None, basis_end=None, cap_start=True, cap_end=True,
-                 part_id=None, segment_index=None, segment_count=None,
+                 basis_start=None, basis_end=None, part_id=None, segment_index=None, segment_count=None,
                  stroke_id=None):
         """Cylinder/cone between two centers. faces = number of side quads.
 
@@ -116,8 +111,6 @@ class MeshBuffer:
             "segment_index": segment_index,
             "segment_count": segment_count,
             "stroke_id": stroke_id,
-            "cap_start": bool(cap_start),
-            "cap_end": bool(cap_end),
         })
         dx = center_end[0] - center_start[0]
         dy = center_end[1] - center_start[1]
@@ -128,8 +121,8 @@ class MeshBuffer:
         # segment whose bases differ by the per-division rotation is a real
         # twisted band with real area (Wildflowers round 5: thistle pedicels,
         # violet peduncles). Genuinely degenerate rings (same center AND same
-        # basis) collapse to shared vertices and are dropped by add_triangle's
-        # weld, exactly like the original's zero-area export faces.
+        # basis) collapse to shared vertices and are dropped by add_face,
+        # exactly like the original's zero-area export faces.
         if basis_start is None:
             basis = self._perpendicular_basis(dx, dy, dz)
             if basis_end is None:
@@ -140,21 +133,22 @@ class MeshBuffer:
         ring_start = self._ring(center_start, radius_start, n, basis_start)
         ring_end = self._ring(center_end, radius_end, n, basis_end)
         color = tuple(color)
+        # one turn of the stem is one picture wide, and along the stem the
+        # picture repeats without being stretched
+        stroke, low = self._pipe_end
+        if stroke_id is None or stroke != stroke_id:
+            low = 0.0
+        high = low + length / (math.pi * (radius_start + radius_end))
+        self._pipe_end = (stroke_id, high)
         start = [self.add_point(*p) for p in ring_start]
         end = [self.add_point(*p) for p in ring_end]
         for i in range(n):
             j = (i + 1) % n
-            self.add_face(start[i], start[j], end[j], color)
-            self.add_face(start[i], end[j], end[i], color)
-        # end caps (only on open tips; interior joint rings are welded/shared)
-        if cap_start and radius_start > 0.001:
-            cx, cy, cz = center_start
-            for i in range(1, n - 1):
-                self.add_triangle((cx, cy, cz), ring_start[i], ring_start[i + 1], color)
-        if cap_end and radius_end > 0.001:
-            cx, cy, cz = center_end
-            for i in range(1, n - 1):
-                self.add_triangle((cx, cy, cz), ring_end[i + 1], ring_end[i], color)
+            left, right = i / n, (i + 1) / n
+            self.add_face(start[i], start[j], end[j], color,
+                          (left, low, right, low, right, high))
+            self.add_face(start[i], end[j], end[i], color,
+                          (left, low, right, high, left, high))
         self.current_part_id = prev_part_id
 
     def to_mesh_data(self):

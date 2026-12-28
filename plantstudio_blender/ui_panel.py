@@ -17,8 +17,8 @@ import bpy
 from bpy.types import Panel, PropertyGroup
 from .animator import _poison, is_growth_animated
 from .scene_bridge import plants
-from bpy.props import (StringProperty, IntProperty, PointerProperty,
-                       BoolProperty, EnumProperty)
+from bpy.props import (StringProperty, IntProperty, BoolProperty,
+                       EnumProperty)
 
 from .operators import stored_breeder_strategy
 
@@ -94,7 +94,20 @@ class PSBreederProps(bpy.types.PropertyGroup):
                     "Off: they all appear at the 3D cursor")
     mutation_scale: IntProperty(
         name="Mutation %", default=100, min=0, max=200,
-        description="How much offspring differ from their parents (100 = normal)")
+        description="How much the shape and growth of offspring differ from "
+                    "their parents (100 = normal, 0 = no change)")
+    shape_weight: IntProperty(
+        name="Like parent A %", default=50, min=0, max=100,
+        description="Whose shape and growth offspring take. 100: only parent "
+                    "A's, 0: only parent B's")
+    color_mutation: IntProperty(
+        name="Mutation %", default=100, min=0, max=200,
+        description="How much the colors of offspring differ from their "
+                    "parents (100 = normal, 0 = no change)")
+    color_weight: IntProperty(
+        name="Like parent A %", default=50, min=0, max=100,
+        description="Whose colors offspring take. 100: only parent A's, "
+                    "0: only parent B's, between them: a mix")
     show_advanced: BoolProperty(name="Advanced", default=False)
     section: EnumProperty(
         name="Section", items=_breeder_section_items,
@@ -207,9 +220,12 @@ class PS_PT_panel(Panel):
             self.layout.label(text=f"PlantStudio-Blender error: {e}", icon='ERROR')
 
     def _draw(self, context):
-        from . import param_panel
+        from . import param_panel, poser
         from .icons import STEPS, icon
-        from .wizard import knobs_for_step, STEP_NAMES, placement_enabled
+        from .animator import edited_plants
+        from .core.param_sections import id_for_path
+        from .wizard import (SHAPE_KNOB_DEFS, STEP_NAMES, knobs_for_step,
+                             placement_enabled)
 
         layout = self.layout
         props = context.scene.ps_props
@@ -230,7 +246,10 @@ class PS_PT_panel(Panel):
             return
 
         box = layout.box()
-        box.label(text=obj.name, icon='OUTLINER_OB_MESH')
+        # no line of its own: picker.py knows how far down the buttons are
+        others = len(edited_plants()) - 1
+        box.label(text=obj.name + (f" and {others} more" if others else ""),
+                  icon='OUTLINER_OB_MESH')
         error = _poison.get(obj.name)
         if error is not None:
             col = box.column(align=True)
@@ -256,6 +275,8 @@ class PS_PT_panel(Panel):
         col.operator("plantstudio.growth_stages", icon_value=icon("stages"))
         col.operator("plantstudio.toggle_smooth", icon='MOD_SMOOTH',
                      depress=bool(obj.get("ps_smooth")))
+        col.operator("plantstudio.toggle_uv", icon='UV',
+                     depress=bool(obj.get("ps_uv")))
         if "ps_stem_sides" in obj:
             col.prop(obj, '["ps_stem_sides"]', text="Stem sides")
         col.operator("plantstudio.convert_to_mesh", icon='MESH_DATA')
@@ -265,6 +286,9 @@ class PS_PT_panel(Panel):
             text.label(text="Growth is animated. Ctrl+F12 would", icon='INFO')
             text.label(text="render frozen plants. Use this:")
             note.operator("plantstudio.render_growth", icon='RENDER_ANIMATION')
+
+        if error is None:
+            poser.draw_section(layout, context, _section)
 
         # ── wizard sections ──
         can_repro = placement_enabled(knobs)
@@ -276,7 +300,11 @@ class PS_PT_panel(Panel):
             if body:
                 col = body.column(align=True)
                 for defn in knobs_for_step(s):
-                    col.prop(knobs, defn[0])
+                    if defn in SHAPE_KNOB_DEFS:
+                        param_panel.draw_param(col, context.scene,
+                                               id_for_path(defn[1]), defn[2])
+                    else:
+                        col.prop(knobs, defn[0])
 
         body = _section(layout, "ps_curves", "Growth curves",
                         icon='FCURVE')
@@ -302,7 +330,15 @@ class PS_PT_panel(Panel):
                                            else "none (select one to cross)"))
             col.prop(breeder, "offspring_count")
             col.prop(breeder, "breeding_seed")
-            col.prop(breeder, "mutation_scale")
+            for title, mutation, weight in (
+                    ("Shape and growth:", "mutation_scale", "shape_weight"),
+                    ("Colors:", "color_mutation", "color_weight")):
+                col = body.column(align=True)
+                col.label(text=title)
+                col.prop(breeder, mutation)
+                if others:
+                    col.prop(breeder, weight)
+            col = body.column(align=True)
             col.prop(breeder, "in_row")
             col.operator("plantstudio.breed", icon='RNA')
             body.prop(breeder, "show_advanced")

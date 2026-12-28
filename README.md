@@ -46,14 +46,16 @@ Needs Blender 4.2 or newer. Version 0.8.0 was tested on 4.5 LTS and 5.3. No exte
 
 | Part | What it does |
 |---|---|
-| **Add Plant** | Adds a library species, one of your presets or breeds, or a plain default plant at the 3D cursor. Move the mouse over the names to see their pictures. **Gallery View** shows a whole group at once: click a plant to add it. |
-| **Selected plant** | Age, Growth (% of full) and Seed; the dice gives every selected plant a new random seed. |
-| **Apply to Selected** | The same menu, but it turns the selected plants into the one you click. They keep their place, growth, seed and animation. |
-| **Save Preset** | Saves the plant with its settings and age. It shows up in **Add Plant** with its own picture. |
+| **Add Plant** | Adds a library species, one of your presets or breeds, or a plain default plant at the 3D cursor. Move the mouse over the names to see their pictures. **Gallery View** shows a whole group at once: click a plant to add it. **Import .pla Files** adds plants made in the original PlantStudio (see below). |
+| **Selected plant** | Age, Growth (% of full) and Seed; the dice gives every selected plant a new random seed. With several plants selected, the sliders change all of them (except Seed). |
+| **Apply to Selected** | The same menu, but it turns the selected plants into the one you click. They keep their place, growth, seed and animation (a plant with posed parts brings its own seed). |
+| **Save Preset** | Saves the plant with its settings and age. It shows up in **Add Plant** with its own picture. If the name is taken, the dialog tells you that the old preset will be replaced. |
 | **Growth Stages in a Row** | Copies the active plant at several ages, from young to full grown, and lines the copies up next to it. Set the number of stages in the box that opens at the bottom left. |
 | **Smooth Shading** | Smooth or flat shading; it stays when the plant regrows. |
+| **UV Map** | For image textures (see [Materials](#materials)). Off by default, because it makes exported files about 30% bigger. |
 | **Stem sides** | 3 to 20 sides per stem. The default 3 keeps the mesh light; more sides look rounder. |
 | **Convert to Mesh** | Makes the selected plants ordinary meshes for hand editing. They stop growing. |
+| **Posing** | Turn, resize or hide single leaves, stems and flowers (see [Posing](#posing)). |
 | **Wizard sections** | Meristems, Internodes, Leaves, Compound leaves, Inflorescence placement and drawing, Flowers, Fruits. The last three appear only once the plant can flower. |
 | **Growth curves** | When the plant, its leaves and its fruit grow fast or slow. Each curve goes through two points that you set by age and size. |
 | **All parameters** | All 340 working parameters of the original, by section or by search. Hover one to read the original's hint. |
@@ -72,6 +74,28 @@ Plants are ordinary Blender objects in the `PlantStudio Plants` collection. Dele
   <br><sub>Growth Stages in a Row: a phlox at eight ages</sub>
 </p>
 
+### Posing
+
+Click **Pick a Part** in the *Posing* section, or the leaf in the toolbar, and move the mouse over the selected plant: the part under it lights up. Click a part and change it with the sliders. A stem takes everything that grows on it along, so bending the lowest one bends the whole plant.
+
+- **H** hides the picked part. Hidden parts show as gray ghosts while you pick: click one and press **H** to bring it back.
+- **Esc** ends picking.
+- The changes stay when the plant grows, and they are saved in the `.blend` file, presets, breeds and exported configs. Plants from `.pla` files keep the poses their authors gave them.
+- Another seed grows other parts, so the changes wait until you go back to the seed you made them on.
+- The library's fuchsia was posed by its author, so every fuchsia you add is the same plant. Change its seed to get a different one, without the poses.
+
+### Importing .pla files
+
+Choose **Add Plant → Import .pla Files**, or drop the files into the 3D viewport. Every file becomes a group of its own in **Add Plant**, with a picture for each plant, and stays there for your next projects. Importing a file again replaces its plants. Plants from another file with the same name and presets you saved yourself are never touched.
+
+### Your own leaf or petal
+
+Leaves, petals, fruits and other parts take their shape from a list of 3D objects. To use a mesh of your own, click the eyedropper next to the shape and choose any mesh in the scene.
+
+Model the part as seen from the top: the tip points up (+Y), the front faces you (+Z), and the origin is where the part joins the plant. Its real size doesn't matter, since the size sliders set it. Keep it light, because a plant repeats it many times; the limit is 2,000 triangles.
+
+The shape is stored in the plant, so it goes into presets and offspring, and you can delete the mesh you modeled.
+
 ### Breeder
 
 <p align="center">
@@ -81,7 +105,9 @@ Plants are ordinary Blender objects in the `PlantStudio Plants` collection. Dele
 
 This works like the original's Breeding Room. The active plant is parent A. Select a second plant to make it parent B; with no parent B, offspring are mutations of A.
 
-Set **Offspring** and **Breeding seed**, then press **Breed**. Offspring appear as `<parent>_breed_N` at the parent's age, in a row next to it (turn off **In a row** to get them at the 3D cursor). The seed goes up by one after each click, so clicking again gives new offspring. The same parents, seed, and count always give the same offspring. **Mutation %** scales how much they differ. **Advanced** sets mutation and parent weight per section, and saves or loads the strategy.
+Set **Offspring** and **Breeding seed**, then press **Breed**. Offspring appear as `<parent>_breed_N` at the parent's age, in a row next to it (turn off **In a row** to get them at the 3D cursor). The seed goes up by one after each click, so clicking again gives new offspring. The same parents, seed, and count always give the same offspring.
+
+**Shape and growth** and **Colors** have their own sliders. **Mutation %** scales how much offspring differ from their parents, and **Like parent A %** sets whose traits they take. For example, you can keep the shape of one parent and take the colors of the other. **Advanced** sets mutation and parent weight per section, and saves or loads the strategy.
 
 Bred plants carry their full parameters, so they survive `.blend` save/reopen and can be edited in the wizard. **Save Preset** on a bred plant adds it to **Add Plant → Breeds**.
 
@@ -101,6 +127,8 @@ Each plant part (leaf, petiole, petals...) has its own material slot. Edit the m
 
 Leaves, petals and other flat parts can have a different color on the back. In the material these are two shaders: *Principled BSDF* is the front and *PlantStudio Back* is the back. glTF has no two-sided colors, so exported files get the front color only.
 
+For image textures, turn on **UV Map** and connect a picture to *Base Color*. A leaf or petal fills the whole picture, with its tip at the top; on stems the picture repeats. Your own meshes keep the UV map you gave them.
+
 Plants made before 0.8 looked paler than the original. Their colors are corrected when you open the file; materials you restyled are left alone.
 
 ## Where your files go
@@ -109,7 +137,7 @@ Presets and breeds live outside the add-on, so updating never wipes them.
 
 | What | Where |
 |---|---|
-| Presets | `~/.plantstudio/presets/<category>/<name>.json`, with the picture next to it |
+| Presets and imported plants | `~/.plantstudio/presets/<category>/<name>.json`, with the picture next to it |
 | Breeds and strategies | `~/.plantstudio/breeds/` |
 | Exported configs | *Config export dir* in the panel, else `$PLANTSTUDIO_PLANTS_DIR`, else `~/.plantstudio/exports` |
 
@@ -117,7 +145,11 @@ Presets and breeds live outside the add-on, so updating never wipes them.
 
 ## For developers
 
-The simulation core (`plantstudio_blender/core/`) has no Blender dependency. It runs on Python 3.11+ for batch generation, tests, or server-side use. Run the tests with:
+The simulation core (`plantstudio_blender/core/`) has no Blender dependency. It runs on Python 3.11+ for batch generation, tests, or server-side use.
+
+`simplify_mesh(vertices, faces, face_colors, ratio)` in `core/decimate.py` is Blender's Decimate modifier (Collapse) for such scripts. It gives the same vertices and faces as the modifier, and needs only numpy.
+
+Run the tests with:
 
 ```bash
 python -m pytest plantstudio_blender/tests/ -q
@@ -145,6 +177,8 @@ plantstudio_blender/
 │   ├── params.py, pla_parser.py, tdo_parser.py, normalize.py
 │   ├── factory.py      # create_plant() / grow_species()
 │   ├── breeding.py     # breeder: inherit() + strategy
+│   ├── posing.py       # changes of single parts
+│   ├── decimate.py     # the Decimate modifier without Blender (numpy)
 │   ├── param_sections.* # the original's parameter list with hints
 │   ├── thumbnail.py    # plant pictures for the menus (numpy)
 │   ├── rng.py          # deterministic LFSR matching the original
@@ -152,6 +186,9 @@ plantstudio_blender/
 ├── ui_panel.py         # N-panel
 ├── operators.py        # create, load, save, breed, render, export
 ├── picker.py           # Add Plant menus, plant pictures
+├── poser.py            # posing: pick a part, change it with sliders
+├── importer.py         # import of .pla files
+├── shapes.py           # your own meshes as plant parts
 ├── icons.py            # the add-on's own icons
 ├── wizard.py           # sliders <-> parameters, live rebuild timer
 ├── param_panel.py      # all parameters, growth curves
@@ -190,7 +227,7 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 |---|---|
 | `.pla` | Plant species definition. Latin-1 text: `[Species Name] start PlantStudio plant <v2.0>`, then `Param Name [kFieldID] =value`. Can embed custom 3D parts. |
 | `.tdo` | 3D object library. `Name=…`, `Point=x y z`, `Triangle=i j k` (1-based). |
-| preset `.json` | `{name, category, base_species, day, knobs}`, plus `params` with what you changed under *All parameters* |
+| preset `.json` | `{name, category, base_species, day, knobs}`, plus `params` with what you changed under *All parameters*. Imported plants have no `knobs`: their `params` hold the full parameter set. |
 | breed `.json` | `{name, parents, strategy, params, day}`: the offspring's full parameter set. |
 | config `.json` | `{plant_id, species, seed, planted_date}` (ISO date). Edited and bred plants also have `params`, the full parameter set, because species + seed no longer describe them. |
 
@@ -204,10 +241,11 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 - [x] Add a plant breeder
 - [x] Add some human touch to this page
 - [x] Polish the UI
-- [ ] Import external `.pla` files
+- [x] Import external `.pla` files
 - [x] Optimize materials
-- [ ] UVs for leaf and petal textures
-- [ ] Add the decimation algorithm for headless mode
+- [x] UVs for leaf and petal textures
+- [x] Pose single leaves, stems and flowers
+- [x] Add the decimation algorithm for headless mode
 
 ## Compared with the original
 
@@ -218,9 +256,9 @@ The parameter registry maps field IDs (e.g. `kGeneralAgeAtMaturity`) to access s
 | Parameter panel | Present (*All parameters*, with the original's hints) |
 | Species libraries | Present: the original library plus 71 user-made plants from the Plant Exchange |
 | Time series / animation | Present (*Growth Stages in a Row*; keyframe age or growth %) |
-| Posing single parts | Missing. Use *Convert to Mesh* and edit by hand. |
-| External `.pla` import | Missing. The plants from the official Plant Exchange are already bundled. |
-| 3D object (TDO) editor | Missing. Shape pickers only. |
+| Posing single parts | Present |
+| External `.pla` import | Present |
+| 3D object (TDO) editor | Replaced by Blender: any mesh can become a leaf, petal or fruit |
 | Hints and help | Hints are tooltips; the help file is not included. |
 | Plant statistics | Missing (low priority) |
 | Multi-plant arrangement | Mostly covered by Blender's own tools |

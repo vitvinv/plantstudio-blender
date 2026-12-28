@@ -128,7 +128,8 @@ class _Context:
 def _breeder(mutation_scale=100, seed=280, count=2, strategy_json=""):
     return types.SimpleNamespace(
         offspring_count=count, breeding_seed=seed,
-        mutation_scale=mutation_scale, strategy_json=strategy_json,
+        mutation_scale=mutation_scale, shape_weight=50, color_mutation=100,
+        color_weight=50, strategy_json=strategy_json,
         in_row=False)
 
 
@@ -205,6 +206,7 @@ def test_bred_plant_saves_and_base_resolution_round_trips(ops, monkeypatch,
     monkeypatch.setattr(ops, "BREEDS_DIR", str(tmp_path))
     obj = _custom_params_obj(ops, "rosa_breed_1")
     obj._props["ps_day"] = 75
+    obj._props["ps_parents"] = ["rose"]
 
     class _Op(ops.PS_OT_save_preset, _ReportingOp):
         pass

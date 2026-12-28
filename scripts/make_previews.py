@@ -30,6 +30,7 @@ BED = (
 def draw(names):
     from plantstudio_blender.core.defaults import make_default_params
     from plantstudio_blender.core.plant_library import SpeciesLibrary
+    from plantstudio_blender.core.posing import posing_of_file
     from plantstudio_blender.core.tdo_parser import TdoLibrary
     from plantstudio_blender.core.thumbnail import draw_picture, save_png
     library = SpeciesLibrary(str(DATA))
@@ -39,7 +40,9 @@ def draw(names):
         params = species.params if species else make_default_params()
         # the age a new plant gets (PS_OT_load_preset)
         day = int(getattr(params.pGeneral, "age", 0) or 0) or 60
-        save_png(OUT / f"{name}.png", draw_picture(params, day, 280, tdos))
+        posed = posing_of_file(params, species.poses if species else {})
+        save_png(OUT / f"{name}.png", draw_picture(
+            params, day, posed.get("seed", 280), tdos, posed.get("poses")))
 
 
 def draw_bed():

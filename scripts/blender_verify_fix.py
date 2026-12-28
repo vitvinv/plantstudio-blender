@@ -42,21 +42,9 @@ coll = bpy.data.collections.get(COLLECTION_NAME)
 assert coll is not None and len(coll.objects) >= 1, "no plant created"
 obj = coll.objects[-1]
 day = int(obj["ps_day"])
+obj["ps_seed"] = 280  # new plants get a random one; the height below is for this
 seed = int(obj["ps_seed"])
 check(day == 100, f"placement age == species saved age 100 (got {day})")
-
-knobs = bpy.context.scene.ps_wizard_knobs
-# the UI loads the active plant's knobs via the depsgraph handler on
-# selection; emulate its body (the handler itself no-ops headless)
-from plantstudio_blender import wizard
-wizard._loading = True
-try:
-    wizard.load_knobs_from_obj(obj, knobs)
-finally:
-    wizard._loading = False
-print("knob_petal_shape =", knobs.knob_petal_shape)
-check(knobs.knob_petal_shape == "Petal, daylily",
-      f"wizard petal shape knob roundtrips embedded name (got {knobs.knob_petal_shape!r})")
 
 
 def face_triangle_record(plant_params, tdo_lib):

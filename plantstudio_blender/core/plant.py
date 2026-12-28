@@ -2,8 +2,7 @@
 
 from .rng import PdRandom
 from . import math3d as umath
-from .meristem import (PdMeristem, kArrangementAlternate,
-                       kActivityNextDay, kActivityDemandVegetative,
+from .meristem import (PdMeristem, kActivityNextDay, kActivityDemandVegetative,
                        kActivityDemandReproductive, kActivityGrowVegetative,
                        kActivityGrowReproductive, kActivityStartReproduction,
                        kActivityVegetativeBiomassThatCanBeRemoved,
@@ -93,6 +92,8 @@ class PdPlant:
         self.firstPhytomer = None
         self.needToRecalculateColors = True
         self.turtle = None
+        self.poses = {}  # by hand changed parts, see posing.py
+        self.looks = {}  # what they add up to, made for each drawing
         self.tdoLibrary = None
         self.ageOfYoungestPhytomer = 0
         self._apicalMeristemCount = 0

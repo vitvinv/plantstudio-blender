@@ -11,6 +11,7 @@ from bpy.types import Operator
 from bpy.props import IntProperty, StringProperty, BoolProperty, EnumProperty
 
 from .core.plant_library import SpeciesLibrary
+from .core.posing import posing_of_file
 from .core.tdo_parser import TdoLibrary
 from .scene_bridge import (ensure_collection, build_plant_object,
                            COLLECTION_NAME, is_plant as _is_plant,
@@ -75,13 +76,19 @@ def _named_params(params, name):
 
 
 def _create_plant_object(params, base_species, seed, day, context, name=None,
-                         select=True):
-    """Grow + link a new plant at the 3D cursor."""
+                         select=True, extra=None):
+    """Grow + link a new plant at the 3D cursor. extra: more properties of
+    the object (see load_source)."""
+    from .core.posing import from_json
     from .wizard import load_knobs_to_namespace, save_knobs_to_obj
     _, tdo_lib = get_library()
     coll = ensure_collection(COLLECTION_NAME)
     wrapped = _named_params(params, name or "plant")
-    obj = build_plant_object(wrapped, seed, day, coll, tdo_lib)
+    extra = extra or {}
+    obj = build_plant_object(wrapped, seed, day, coll, tdo_lib,
+                             from_json(extra.get("ps_poses")))
+    for key, value in extra.items():
+        obj[key] = value
     obj.location = context.scene.cursor.location
     obj["ps_base_species"] = base_species
     # store the full knob set on the object so refreshes rebuild exactly
@@ -161,6 +168,8 @@ def _params_from_user_preset(category, name):
             f"(expected {path})")
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
+    if "knobs" not in data:  # imported: has all parameters, no species
+        return _whole_plant(data, name)
     knobs_ns = SimpleNamespace()
     saved = data.get("knobs", {})
     for pn, _path, _label, _lo, _hi, _default, _step in KNOB_DEFS:
@@ -186,6 +195,7 @@ def _params_from_user_preset(category, name):
         from .core.breeding import apply_values
         apply_values(params, data["params"])
         extra["ps_params"] = json.dumps(data["params"])
+    extra.update(_saved_poses(data))
     # presets saved before 0.8 have no age
     return (params, base_name or "", int(data.get("day") or DEFAULT_DAY),
             extra)
@@ -246,7 +256,8 @@ def load_source(species_name="", preset_category="", preset_name="",
         # the species' own saved drawing age (kStateAge), so a new plant
         # looks like it does in the original PlantStudio
         day = int(getattr(getattr(params, "pGeneral", None), "age", 0) or 0)
-        return params, species.name, species.name, day or DEFAULT_DAY, {}
+        extra = _saved_poses(posing_of_file(params, species.poses))
+        return params, species.name, species.name, day or DEFAULT_DAY, extra
     if preset_name:
         params, base_name, day, extra = _params_from_user_preset(
             preset_category, preset_name)
@@ -254,20 +265,42 @@ def load_source(species_name="", preset_category="", preset_name="",
     return _default_species().params, "", "plant", DEFAULT_DAY, {}
 
 
+def _saved_poses(data):
+    """Object properties for the poses in saved plant data. They only fit the
+    plant that grows from the same seed."""
+    if not data.get("poses"):
+        return {}
+    return {"ps_poses": json.dumps(data["poses"]),
+            "ps_seed": int(data["seed"])}
+
+
+def _poses_to_save(obj):
+    """The reverse of _saved_poses."""
+    if not obj.get("ps_poses"):
+        return {}
+    return {"poses": json.loads(obj["ps_poses"]), "seed": int(obj["ps_seed"])}
+
+
 def _breed_source(breed_name):
-    from .core.breeding import params_from_dict
     path = os.path.join(BREEDS_DIR, f"{_sanitize_name(breed_name)}.json")
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
-    raw = data.get("params", {})
-    extra = {"ps_custom_params": json.dumps(raw),
-             "ps_custom_name": breed_name}
+    params, base_name, day, extra = _whole_plant(data, breed_name)
     if data.get("parents"):
         extra["ps_parents"] = data["parents"]
     if data.get("strategy"):
         extra["ps_strategy"] = json.dumps(data["strategy"])
-    return (params_from_dict(raw), "", breed_name,
-            int(data.get("day") or DEFAULT_DAY), extra)
+    return params, base_name, breed_name, day, extra
+
+
+def _whole_plant(data, name):
+    """A saved plant that carries all its parameters and has no species:
+    (params, base species name, age, extra object properties)."""
+    from .core.breeding import params_from_dict
+    raw = data.get("params", {})
+    return (params_from_dict(raw), "", int(data.get("day") or DEFAULT_DAY),
+            {"ps_custom_params": json.dumps(raw), "ps_custom_name": name,
+             **_saved_poses(data)})
 
 
 class PS_OT_load_preset(Operator):
@@ -292,7 +325,8 @@ class PS_OT_load_preset(Operator):
             show_picture(context, properties)
         if properties.apply:
             return ("Turn the selected plants into this one. They keep their "
-                    "place, growth, seed and animation")
+                    "place, growth, animation and seed (a plant with posed "
+                    "parts brings its own seed)")
         return "Add this plant at the 3D cursor"
 
     def execute(self, context):
@@ -307,10 +341,9 @@ class PS_OT_load_preset(Operator):
             return {'CANCELLED'}
         if self.apply:
             return self._apply(context, params, base_name, name, extra)
-        obj = _create_plant_object(params, base_name, _random_seed(), day,
-                                   context, name=name)
-        for key, value in extra.items():
-            obj[key] = value
+        obj = _create_plant_object(
+            params, base_name, extra.get("ps_seed") or _random_seed(), day,
+            context, name=name, extra=extra)
         self.report({'INFO'}, f"Added {name} (age {int(obj['ps_day'])})")
         return {'FINISHED'}
 
@@ -331,7 +364,8 @@ class PS_OT_load_preset(Operator):
             pct = float(obj.get(PCT_PROP, pct_for_days(
                 int(obj["ps_day"]), int(obj.get("ps_maturity", 100)))))
             for key in ("ps_custom_params", "ps_custom_name", "ps_parents",
-                        "ps_strategy", "ps_params"):
+                        "ps_strategy", "ps_params", "ps_poses",
+                        "ps_pose_part"):
                 if key in obj:
                     del obj[key]
             obj["ps_species"] = name
@@ -380,41 +414,58 @@ class PS_OT_save_preset(Operator):
         layout.prop(self, "category")
         if self.category == "NEW":
             layout.prop(self, "new_category")
+        obj = context.active_object
+        if _is_plant(obj):
+            path = self._path(obj)
+            if os.path.exists(path):
+                name = os.path.basename(path)[:-len(".json")]
+                layout.label(text=f"Replaces your saved '{name}'",
+                             icon='ERROR')
+
+    def _path(self, obj):
+        """The file the plant is saved to; bred plants have their own folder."""
+        name = _sanitize_name(self.preset_name) or "preset"
+        if "ps_parents" in obj:
+            return os.path.join(BREEDS_DIR, f"{name}.json")
+        category = _sanitize_name(
+            self.new_category if self.category == "NEW" else self.category)
+        return os.path.join(USER_PRESETS_DIR, category or "My Presets",
+                            f"{name}.json")
 
     def execute(self, context):
         obj = context.active_object
         if not _is_plant(obj):
             self.report({'ERROR'}, "Select a PlantStudio plant")
             return {'CANCELLED'}
-        name = _sanitize_name(self.preset_name) or "preset"
-        custom = obj.get("ps_custom_params")
-        if custom:
-            return self._save_breed(obj, name)
-        if self.category == "NEW":
-            category = _sanitize_name(self.new_category) or "My Presets"
-        else:
-            category = _sanitize_name(self.category) or "My Presets"
-        # rebuild the knob namespace exactly like animator.rebuild_plant_at_day:
-        # species defaults + this plant's stored overrides (ps_knobs)
-        from types import SimpleNamespace
-        from .wizard import (load_knobs_from_params, load_knobs_from_obj,
-                             _knobs_to_dict)
-        base = base_species_for_object(obj)
-        knobs = SimpleNamespace()
-        load_knobs_from_params(base, knobs)
-        load_knobs_from_obj(obj, knobs)
+        path = self._path(obj)
+        folder, name = os.path.split(path[:-len(".json")])
+        os.makedirs(folder, exist_ok=True)
+        if "ps_parents" in obj:
+            return self._save_breed(obj, name, path)
+        category = os.path.basename(folder)
         preset = {
             "name": name,
             "category": category,
-            "base_species": obj.get("ps_base_species", ""),
             "day": int(obj.get("ps_day", DEFAULT_DAY)),
-            "knobs": _knobs_to_dict(knobs),
+            **_poses_to_save(obj),
         }
-        if obj.get("ps_params"):
-            preset["params"] = json.loads(obj["ps_params"])
-        cat_dir = os.path.join(USER_PRESETS_DIR, category)
-        os.makedirs(cat_dir, exist_ok=True)
-        path = os.path.join(cat_dir, f"{name}.json")
+        if obj.get("ps_custom_params"):  # imported: no species to build on
+            from .core.breeding import params_to_dict
+            preset["params"] = params_to_dict(params_for_object(obj))
+        else:
+            # rebuild the knob namespace exactly like
+            # animator.rebuild_plant_at_day: species defaults + this plant's
+            # stored overrides (ps_knobs)
+            from types import SimpleNamespace
+            from .wizard import (load_knobs_from_params, load_knobs_from_obj,
+                                 _knobs_to_dict)
+            knobs = SimpleNamespace()
+            load_knobs_from_params(base_species_for_object(obj), knobs)
+            load_knobs_from_obj(obj, knobs)
+            preset["base_species"] = obj.get("ps_base_species", "")
+            preset["knobs"] = _knobs_to_dict(knobs)
+            if obj.get("ps_params"):
+                preset["params"] = json.loads(obj["ps_params"])
         with open(path, "w", encoding="utf-8") as f:
             json.dump(preset, f, indent=2)
         from .picker import register_group_menus
@@ -422,7 +473,7 @@ class PS_OT_save_preset(Operator):
         self.report({'INFO'}, f"Saved preset '{name}' to category '{category}'")
         return {'FINISHED'}
 
-    def _save_breed(self, obj, name):
+    def _save_breed(self, obj, name, path):
         """Bred plants save as breed files: full params, rebuildable."""
         from .core.breeding import params_to_dict
         breed = {
@@ -433,9 +484,8 @@ class PS_OT_save_preset(Operator):
             # live params: wizard edits made after breeding are saved too
             "params": params_to_dict(params_for_object(obj)),
             "day": int(obj.get("ps_day", DEFAULT_DAY)),
+            **_poses_to_save(obj),
         }
-        os.makedirs(BREEDS_DIR, exist_ok=True)
-        path = os.path.join(BREEDS_DIR, f"{name}.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump(breed, f, indent=2)
         from .picker import register_group_menus
@@ -478,6 +528,24 @@ class PS_OT_toggle_smooth(_SelectedPlantsOperator, Operator):
         for obj in targets:
             obj["ps_smooth"] = smooth
             set_smooth(obj.data, smooth)
+        return {'FINISHED'}
+
+
+class PS_OT_toggle_uv(_SelectedPlantsOperator, Operator):
+    bl_idname = "plantstudio.toggle_uv"
+    bl_label = "UV Map"
+    bl_description = ("For textures. A leaf or petal fills the whole picture, "
+                      "with its tip up; stems repeat it. Off by default: it "
+                      "makes exported files bigger")
+
+    def execute(self, context):
+        from .animator import mark_edited, refresh_stale_plants
+        targets = selected_plants(context)
+        uv = not targets[0].get("ps_uv", False)
+        for obj in targets:
+            obj["ps_uv"] = uv
+            mark_edited(obj)
+        refresh_stale_plants()
         return {'FINISHED'}
 
 
@@ -761,6 +829,8 @@ class PS_OT_export_plant_config(Operator):
             if not _is_plain_species(obj):
                 from .core.breeding import params_to_dict
                 config["params"] = params_to_dict(params_for_object(obj))
+            if obj.get("ps_poses"):
+                config["poses"] = json.loads(obj["ps_poses"])
             with open(out_path, "w", encoding="utf-8") as f:
                 json.dump(config, f, indent=2)
                 f.write("\n")
@@ -782,7 +852,7 @@ class PS_OT_export_plant_config(Operator):
 # ── plant breeder ──
 
 def stored_breeder_strategy(props):
-    """The strategy as edited in the panel (no Mutation % applied).
+    """The strategy as edited per section, without the general sliders.
 
     Never edited: the original's default, medium mutation everywhere."""
     from .core.breeding import PdBreedingStrategy
@@ -791,17 +861,30 @@ def stored_breeder_strategy(props):
 
 
 def get_breeder_strategy(props):
-    """The strategy to breed with: the stored one scaled by Mutation %.
+    """The strategy to breed with: the stored one moved by the general
+    sliders, which are separate for the shape and for the colors.
 
     Use only for breeding. Writing this one back to strategy_json would
-    apply the scale again on every edit."""
+    apply the sliders again on every edit."""
     strategy = stored_breeder_strategy(props)
-    scale = int(getattr(props, "mutation_scale", 100))
-    if scale != 100:
-        strategy.mutationStrengths = [
-            max(0, min(100, int(round(s * scale / 100.0))))
-            for s in strategy.mutationStrengths]
+    strengths, weights = strategy.mutationStrengths, strategy.firstPlantWeights
+    strategy.mutationStrengths = _scaled(strengths, props.mutation_scale)
+    strategy.firstPlantWeights = _leaned(weights, props.shape_weight)
+    strategy.colorStrengths = _scaled(strengths, props.color_mutation)
+    strategy.colorWeights = _leaned(weights, props.color_weight)
     return strategy
+
+
+def _scaled(strengths, percent):
+    return [min(100, round(s * percent / 100)) for s in strengths]
+
+
+def _leaned(weights, general):
+    """Parent A weights of the sections, moved by the general slider: 50
+    keeps them as they are, at 0 and 100 one parent gives everything."""
+    if general <= 50:
+        return [round(w * general / 50) for w in weights]
+    return [round(100 - (100 - w) * (100 - general) / 50) for w in weights]
 
 
 def _x_range(obj):

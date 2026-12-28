@@ -40,9 +40,6 @@ class PdRandom:
             randomNumber = randomNumber + self.zeroToOne()
         return (randomNumber - 6.0) * stdDev + mean
 
-    def randomNormalBoundedZeroToOne(self, mean):
-        return max(0.0, min(1.0, self.randomNormal(mean)))
-
     def randomNormalPercent(self, mean):
         return max(0, min(100, _intround(self.randomNormal(mean / 100.0) * 100.0)))
 

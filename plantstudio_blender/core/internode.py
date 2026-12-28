@@ -25,7 +25,6 @@ class PdInternode(PdPlantPart):
         # drawing state
         self.internodeAngle = 0.0
         self.distanceFromApicalMeristem_val = 0.0
-        self.distanceFromFirstPhytomer_val = 0.0
 
     def partType(self):
         return kPartTypePhytomer
@@ -98,7 +97,6 @@ class PdInternode(PdPlantPart):
                     self.plant.pInternode.lengthMultiplierDueToBolting,
                     self.plant.pInternode.minDaysToBolt, 1.0)
         self.checkIfSeedlingLeavesHaveAbscissed()
-        self.calculateDistanceFromFirstPhytomer()
 
     def checkIfSeedlingLeavesHaveAbscissed(self):
         """Port of PdInternode.checkIfSeedlingLeavesHaveAbscissed
@@ -175,15 +173,6 @@ class PdInternode(PdPlantPart):
             else:
                 aPhytomer = None
         return result
-
-    def calculateDistanceFromFirstPhytomer(self):
-        if self.phytomerAttachedTo is not None:
-            self.distanceFromFirstPhytomer_val = self.phytomerAttachedTo.distanceFromFirstPhytomer_val + 1
-        else:
-            self.distanceFromFirstPhytomer_val = 0
-
-    def distanceFromFirstPhytomer(self):
-        return self.distanceFromFirstPhytomer_val
 
     def firstPhytomerOnBranch(self):
         """Port of PdInternode.firstPhytomerOnBranch (uintern.pas): walk down

@@ -12,7 +12,6 @@ The order of random calls mirrors the original source.
 
 from .rng import PdRandom
 from . import math3d as umath
-from .math3d import SCurve  # noqa: F401 (re-exported for compatibility)
 
 # arrangement constants (from uplant.py)
 kArrangementAlternate = 0

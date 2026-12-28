@@ -126,8 +126,7 @@ class TestTurtleUnits:
             buffer = MeshBuffer()
             turtle = MeshTurtle(buffer)
             turtle.setScale_pixelsPerMm(ds)
-            turtle.drawTriangleSet(tdo.points, tdo.triangles, scale,
-                                   (10, 20, 30))
+            turtle.drawTriangleSet(tdo, scale, (10, 20, 30))
             # all emitted vertices lie at point * scale * ds (identity matrix)
             assert buffer.vertices
             # reconstruct: each vertex must be a scaled copy of some TDO point
@@ -153,7 +152,6 @@ class TestTurtleUnits:
         buffer = MeshBuffer()
         turtle = MeshTurtle(buffer)
         turtle.setScale_pixelsPerMm(0.001)
-        turtle.setLineWidth(1.0)
         # 256-degree units: a full turn is a no-op, 128 is a reversal
         turtle.rotateY(256)
         turtle.moveInMillimeters(10.0)

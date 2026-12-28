@@ -13,13 +13,13 @@ from bpy.props import (BoolProperty, EnumProperty, FloatProperty,
                        FloatVectorProperty, IntProperty, StringProperty)
 from bpy.types import PropertyGroup
 
-from .core.breeding import apply_values, canonical_value, get_value
+from .core.breeding import canonical_value, get_value
 from .core.math3d import SCurve, scurve
 from .core.param_sections import HINTS, SECTIONS, id_for_path
 from .core.pla_parser import registry_by_id
-from .wizard import (COLOR_KNOB_DEFS, KNOB_DEFS, SHAPE_KNOB_DEFS,
-                     _ensure_timer, _selected_plant, _tdo_name_items,
-                     _tdo_name_of)
+from .core.tdo_parser import Tdo
+from .wizard import (COLOR_KNOB_DEFS, KNOB_DEFS, _ensure_timer,
+                     _selected_plant, _tdo_name_of)
 
 _FLOAT, _INT, _COLOR, _BOOL, _SHAPE, _CHOICE = range(1, 7)
 _ENTRIES = registry_by_id()
@@ -68,27 +68,31 @@ def _read(entry):
 
 
 def _write(entry, value):
-    """Store an edited value on the active plant; the timer redraws it."""
-    from .animator import _poison
+    """Store an edited value on the edited plants; the timer redraws them."""
+    from .animator import edited_plants, mark_edited
     from .operators import params_for_object
-    obj = _selected_plant()
-    if obj is None:
-        return
-    own = json.loads(obj.get("ps_params") or "{}")
-    own.pop(entry["access"], None)
-    default = get_value(params_for_object(obj, own_params=False), entry)
-    if not _same(entry, value, default):
-        own[entry["access"]] = canonical_value(entry, value)
-    if own:
-        obj["ps_params"] = json.dumps(own)
-    elif "ps_params" in obj:
-        del obj["ps_params"]
-    obj["ps_built_day"] = -1
-    _poison.pop(obj.name, None)  # the new value may fix a plant that failed
+    for obj in edited_plants():
+        own = json.loads(obj.get("ps_params") or "{}")
+        own.pop(entry["access"], None)
+        default = get_value(params_for_object(obj, own_params=False), entry)
+        if not _same(entry, value, default):
+            own[entry["access"]] = canonical_value(entry, value)
+        if own:
+            obj["ps_params"] = json.dumps(own)
+        elif "ps_params" in obj:
+            del obj["ps_params"]
+        mark_edited(obj)
     _ensure_timer()
 
 
+def set_shape(pid, shape):
+    """Use a 3D object that isn't in the library (a Tdo)."""
+    _write(_ENTRIES[pid], shape)
+
+
 def _same(entry, value, default):
+    if isinstance(value, Tdo):  # a mesh of the user
+        return False
     if entry["type"] == _SHAPE:
         return value == _tdo_name_of(default)
     a, b = canonical_value(entry, value), canonical_value(entry, default)
@@ -99,8 +103,26 @@ def _same(entry, value, default):
     return a == b
 
 
-def _shape_names():
-    return [item[0] for item in _tdo_name_items(None, None)]
+def library_shapes():
+    """Names of the 3D objects every plant can use."""
+    from .operators import get_library
+    return sorted(get_library()[1].names())
+
+
+_shape_items = {}  # Blender needs the strings of dynamic enums kept alive
+
+
+def _shapes(entry):
+    """The library's 3D objects and the plant's own current one: the user's
+    mesh, or an object that came with an imported plant."""
+    names = library_shapes()
+    current = _tdo_name_of(_read(entry))
+    if current not in names:
+        names.append(current)
+    items = [(name, name, "") for name in names]
+    if items != _shape_items.get(entry["access"]):
+        _shape_items[entry["access"]] = items
+    return _shape_items[entry["access"]]
 
 
 def _ordered_curve(new, old):
@@ -124,7 +146,9 @@ def _property(pid):
     entry = _ENTRIES[pid]
     kind = entry["type"]
     common = {"name": entry["name"],
-              "description": f"{entry['name']}. {HINTS[pid]}"}
+              "description": f"{entry['name']}. {HINTS[pid]}",
+              # not animatable: a keyframe would change whatever plant is active
+              "options": set()}
     number = lambda self: float(_read(entry) or 0)  # noqa: E731
     write = lambda self, value: _write(entry, value)  # noqa: E731
     if is_curve(entry):
@@ -154,12 +178,15 @@ def _property(pid):
                 entry, tuple(round(c * 255) for c in value)), **common)
     if kind == _SHAPE:
         def get_shape(self):
-            names, name = _shape_names(), _tdo_name_of(_read(entry))
-            return names.index(name) if name in names else 0
+            name = _tdo_name_of(_read(entry))
+            return _shapes(entry).index((name, name, ""))
 
-        return EnumProperty(
-            items=_tdo_name_items, get=get_shape,
-            set=lambda self, i: _write(entry, _shape_names()[i]), **common)
+        def set_shape(self, i):
+            name = _shapes(entry)[i][0]
+            if i != get_shape(self):  # the current one may have no other copy
+                _write(entry, name)
+        return EnumProperty(items=lambda self, context: _shapes(entry),
+                            get=get_shape, set=set_shape, **common)
     names = _CHOICES[pid]
     return EnumProperty(
         items=[(str(i), n, "") for i, n in enumerate(names)],
@@ -186,16 +213,21 @@ class PSParams(PropertyGroup):
 
 # parameter id -> the wizard slider that already edits it
 TWINS = {id_for_path(knob[1]): knob[0]
-         for knob in KNOB_DEFS + SHAPE_KNOB_DEFS + COLOR_KNOB_DEFS}
+         for knob in KNOB_DEFS + COLOR_KNOB_DEFS}
 
 
-def _draw_param(col, scene, pid):
+def draw_param(col, scene, pid, name=None):
     entry = _ENTRIES[pid]
-    name = entry["name"]
+    name = name or entry["name"]
     if entry["type"] in (_SHAPE, _CHOICE):  # a menu leaves no room for it
         col.label(text=name + ":")
         name = ""
-    if pid in TWINS:
+    if entry["type"] == _SHAPE:
+        row = col.row(align=True)
+        row.prop(scene.ps_params, prop_name(pid), text="")
+        row.operator("plantstudio.shape_from_mesh", text="",
+                     icon='EYEDROPPER').param = pid
+    elif pid in TWINS:
         col.prop(scene.ps_wizard_knobs, TWINS[pid], text=name)
     elif is_curve(entry):
         draw_curve(col, scene, pid)
@@ -214,7 +246,7 @@ def draw_all(layout, scene):
             layout.label(text=group["name"])
             col = layout.column(align=True)
             for pid in group["params"]:
-                _draw_param(col, scene, pid)
+                draw_param(col, scene, pid)
         return
     count = 0
     for section in SECTIONS:
@@ -224,7 +256,7 @@ def draw_all(layout, scene):
             layout.label(text=section["name"])
             col = layout.column(align=True)
             for pid in found:
-                _draw_param(col, scene, pid)
+                draw_param(col, scene, pid)
             count += len(found)
     if not count:
         layout.label(text="Nothing found.", icon='INFO')

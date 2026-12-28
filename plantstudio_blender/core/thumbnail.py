@@ -21,14 +21,15 @@ _BACKGROUND = (150, 163, 170)  # both white petals and dark stems stand out
 _LIGHT = np.array([0.35, -0.75, 0.55])
 
 
-def draw_picture(params, day, seed, tdo_library):
+def draw_picture(params, day, seed, tdo_library, poses=None):
     """(SIZE, SIZE, 3) uint8 picture of the plant, top row first."""
-    return picture_of(grow(params, day, seed, tdo_library))
+    return picture_of(grow(params, day, seed, tdo_library, poses))
 
 
-def grow(params, day, seed, tdo_library):
+def grow(params, day, seed, tdo_library, poses=None):
     """The mesh buffer of a plant at that age."""
     plant = create_plant(params, seed=seed, tdo_library=tdo_library)
+    plant.poses = poses or {}
     plant.growTo(day)
     turtle = MeshTurtle(MeshBuffer())
     draw_plant(plant, turtle)

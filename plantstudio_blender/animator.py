@@ -33,6 +33,25 @@ def _active_plant():
     return obj if _is_plant(obj) else None
 
 
+def edited_plants():
+    """The plants that sliders change: the active one, then, when it is
+    selected itself, the other selected ones."""
+    active = _active_plant()
+    if active is None:
+        return []
+    if not active.select_get():
+        return [active]
+    # not context.selected_objects: timers have no window
+    return [active] + [o for o in bpy.context.view_layer.objects.selected
+                       if _is_plant(o) and o != active]
+
+
+def mark_edited(obj):
+    """The plant's settings changed: the timer rebuilds it."""
+    obj["ps_built_day"] = -1
+    _poison.pop(obj.name, None)  # the change may fix a plant that failed
+
+
 _GROWTH_PATHS = ('["ps_day"]', '["ps_pct"]', '["ps_seed"]')
 
 
@@ -108,6 +127,90 @@ def reconcile_growth(obj):
     return rebuild_plant_at_day(obj) if _is_stale(obj, day) else None
 
 
+def _moved(obj):
+    """What was dragged since the last build: "ps_day", "ps_pct" or None."""
+    from .core.growth import PCT_PROP, pct_for_days
+    built_day = int(obj.get("ps_built_day", -2))
+    if built_day < 0:
+        return None
+    day = max(0, int(obj.get("ps_day", 0)))
+    maturity = int(obj.get("ps_maturity", 0) or 0)
+    if maturity > 0:
+        anchor = pct_for_days(built_day, maturity)
+        d_pct = abs(float(obj.get(PCT_PROP, anchor)) - anchor)
+        if d_pct > 0.05 and d_pct >= abs(pct_for_days(day, maturity) - anchor):
+            return PCT_PROP
+    return "ps_day" if day != built_day else None
+
+
+def _share_edits():
+    """Age, growth and stem sides are drawn straight from the active plant
+    and have no update callback, so the other selected plants get them here.
+    The seed stays each plant's own: the same one would make them twins."""
+    active, *others = edited_plants() or [None]
+    if not others:
+        return
+    moved = None if is_growth_animated(active) else _moved(active)
+    if moved:
+        for obj in others:
+            if not is_growth_animated(obj):
+                obj[moved] = active[moved]
+    sides = active.get("ps_stem_sides", STEM_SIDES)
+    if sides != active.get("ps_built_sides", STEM_SIDES):
+        for obj in others:
+            obj["ps_stem_sides"] = sides
+
+
+# the last grown plant: drawing it again (posing, stem sides, UV map) is much
+# faster than growing it
+_grown = (None, None)  # (growth_key, plant)
+
+
+def growth_key(obj):
+    """Everything on the object that decides how the plant grows."""
+    return tuple(obj.get(key) for key in (
+        "ps_species", "ps_base_species", "ps_custom_params", "ps_custom_name",
+        "ps_knobs", "ps_params", "ps_seed", "ps_day"))
+
+
+def grown_plant(obj):
+    """The simulated plant of an object at its age, with its poses."""
+    global _grown
+    from .operators import params_for_object, get_library
+    from .core.factory import create_plant
+    from .core.posing import from_json
+    key = growth_key(obj)
+    if _grown[0] != key:
+        plant = create_plant(params_for_object(obj), seed=int(obj["ps_seed"]),
+                             tdo_library=get_library()[1])
+        plant.growTo(max(0, int(obj.get("ps_day", 0))))
+        _grown = (key, plant)
+    plant = _grown[1]
+    plant.poses = from_json(obj.get("ps_poses"))
+    return plant
+
+
+# the last drawn plant: the mesh and the Posing tool show the same one
+_drawn = (None, None)  # (drawing_key, MeshBuffer)
+
+
+def drawing_key(obj):
+    """Everything on the object that decides where its faces are."""
+    return growth_key(obj) + (obj.get("ps_poses"),
+                              obj.get("ps_stem_sides", STEM_SIDES))
+
+
+def drawn_plant(obj):
+    """The plant's MeshBuffer, from the last rebuild if nothing changed."""
+    global _drawn
+    from .scene_bridge import draw_to_buffer
+    key = drawing_key(obj)
+    if _drawn[0] != key:
+        _drawn = (key, draw_to_buffer(
+            grown_plant(obj), obj.get("ps_stem_sides", STEM_SIDES)))
+    return _drawn[1]
+
+
 def rebuild_plant_at_day(obj):
     """Rebuild a plant object's mesh in place at its current ps_day.
 
@@ -116,23 +219,14 @@ def rebuild_plant_at_day(obj):
     at ageAtMaturity (matches the original PlantStudio). Returns the object
     or None when obj is not a rebuildable plant.
     """
-    # ponytail: full re-simulation on every refresh (the old draw-only
-    # fingerprint cache belonged to the global-slider model); add a cache
-    # back if dragging knobs feels slow.
+    global _drawn
     if not _is_plant(obj):
         return None
-    from .operators import params_for_object, get_library
-    from .core.factory import create_plant
     from .scene_bridge import rebuild_plant_mesh
 
     try:
-        _, tdo_lib = get_library()
-        seed = int(obj["ps_seed"])
-        day = max(0, int(obj.get("ps_day", 0)))
-        plant = create_plant(params_for_object(obj), seed=seed,
-                             tdo_library=tdo_lib)
-        plant.growTo(day)
-        rebuild_plant_mesh(obj, plant)
+        plant = grown_plant(obj)
+        buffer = rebuild_plant_mesh(obj, plant)
     except Exception as e:
         _poison[obj.name] = str(e)
         raise
@@ -142,8 +236,9 @@ def rebuild_plant_at_day(obj):
     obj["ps_maturity"] = int(getattr(plant.pGeneral, "ageAtMaturity", 100) or 100)
     obj[PCT_PROP] = pct_for_days(plant.age, obj["ps_maturity"])
     obj["ps_built_day"] = plant.age
-    obj["ps_built_seed"] = seed
+    obj["ps_built_seed"] = plant.seed
     obj["ps_built_sides"] = obj.get("ps_stem_sides", STEM_SIDES)
+    _drawn = (drawing_key(obj), buffer)
     _poison.pop(obj.name, None)
     return obj
 
@@ -158,7 +253,12 @@ def _report_failed(obj):
 
 
 def refresh_stale_plants():
-    """Rebuild every plant whose age, growth-%, or knobs were edited."""
+    """Rebuild every plant whose age, growth-%, or knobs were edited.
+
+    shortcut: all of them in one go, so dragging a slider with dozens of
+    plants selected stutters; spread them over timer ticks if that hurts.
+    """
+    _share_edits()
     for obj in _plants():
         if obj.name in _poison:
             continue

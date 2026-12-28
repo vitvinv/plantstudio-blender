@@ -89,21 +89,10 @@ class TestPipeOptimization:
     def test_single_pipe_face_count(self):
         buf = MeshBuffer()
         buf.add_pipe((0, 0, 0), (1, 0, 0), 0.5, 0.5, 3,
-                     (100, 200, 100), cap_start=True, cap_end=True)
+                     (100, 200, 100))
         _, faces = buf.stats()
-        # n=3: 3 side quads (6 tris) + 2 caps (1 tri each) = 8
-        assert faces == 8
-
-    def test_internal_pipe_joints_have_no_caps(self):
-        buf = MeshBuffer()
-        buf.add_pipe((0, 0, 0), (1, 0, 0), 0.5, 0.5, 3,
-                     (100, 200, 100), cap_start=False, cap_end=False,
-                     segment_index=0, segment_count=3)
-        _, faces = buf.stats()
-        # An internal segment is side quads only: 3 quads = 6 triangles.
+        # side quads only, like the original: 3 quads = 6 triangles
         assert faces == 6
-        assert buf.pipe_records[0]["cap_start"] is False
-        assert buf.pipe_records[0]["cap_end"] is False
 
     def test_bent_pipe_joint_is_welded(self):
         # Two consecutive pipes with different directions sharing a joint.
@@ -114,11 +103,9 @@ class TestPipeOptimization:
         b1 = MeshBuffer._perpendicular_basis(1, 0, 0)  # along +X
         b2 = MeshBuffer._perpendicular_basis(0, 1, 0)  # along +Y
         buf.add_pipe((0, 0, 0), (1, 0, 0), 0.5, 0.5, 3, color,
-                     basis_start=b1, basis_end=b1,
-                     cap_start=False, cap_end=False)
+                     basis_start=b1, basis_end=b1)
         buf.add_pipe((1, 0, 0), (1, 1, 0), 0.5, 0.5, 3, color,
-                     basis_start=b1, basis_end=b2,   # reuse b1 at the joint
-                     cap_start=False, cap_end=False)
+                     basis_start=b1, basis_end=b2)   # reuse b1 at the joint
         # start ring (3) + shared joint ring (3) + end ring (3) = 9 verts.
         # Without welding the joint would be 2n=6 -> 12 total.
         assert len(buf.vertices) == 9

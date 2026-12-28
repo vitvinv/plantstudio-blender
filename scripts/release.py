@@ -122,6 +122,27 @@ def last_tag(version: str) -> str | None:
 # so each release gets plain-language highlights instead of raw commit titles.
 # Falls back to the commit log for versions without an entry here.
 FRIENDLY_CHANGES = {
+    "0.9.0": [
+        "Import plants made in the original PlantStudio. Choose Import .pla "
+        "Files at the end of the Add Plant menu, or drop the files into the "
+        "3D viewport. They stay in the menu, with pictures.",
+        "Posing: pick a leaf, a stem or a flower right in the viewport, then "
+        "turn it, resize it or hide it. The changes stay while the plant "
+        "grows.",
+        "Your own leaves, petals and fruits: click the eyedropper next to a "
+        "shape and choose any mesh in the scene.",
+        "Select several plants and the sliders change all of them.",
+        "Breeding: shape and colors have separate sliders. You can keep the "
+        "shape of one parent and take the colors of the other.",
+        "Save Preset tells you when it is about to replace a preset with the "
+        "same name.",
+        "The sliders in the plant's sections no longer take keyframes: those "
+        "changed whatever plant was selected. Age, Growth and Seed still do.",
+        "UV Map, a new button for image textures on leaves, petals and "
+        "stems. It is off by default to keep exported files small.",
+        "For scripts that run without Blender: core/decimate.py now gives "
+        "exactly the same mesh as the Decimate modifier.",
+    ],
     "0.8.0": [
         "See plants before you add them. Move the mouse over the names in the "
         "Add Plant menu and their pictures appear next to it. Gallery View "

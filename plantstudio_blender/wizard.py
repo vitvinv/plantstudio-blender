@@ -20,7 +20,7 @@ import copy
 import bpy
 from bpy.types import PropertyGroup
 from bpy.props import (FloatProperty, IntProperty, BoolProperty,
-                       EnumProperty, FloatVectorProperty)
+                       FloatVectorProperty)
 
 from types import SimpleNamespace
 
@@ -95,6 +95,9 @@ STEP_NAMES = [
 
 # ── P4: shape-picker knobs (TDO name per part) ──
 # (prop name, param path, label, step)
+# The panel edits shapes as parameters (param_panel.py): a shape can be the
+# user's own mesh, which has no name in the library. These stay for the names
+# that plants and presets keep in ps_knobs.
 # Paths resolve via _set_param_by_path to the part's object3D name string.
 SHAPE_KNOB_DEFS = [
     ("knob_bud_shape", "pAxillaryBud.object3D", "Axillary bud shape", 0),
@@ -110,49 +113,6 @@ COLOR_KNOB_DEFS = [
 ]
 
 DEFAULT_TDO_NAME = "Default 3D object"
-
-
-def _tdo_name_items(self, context):
-    """EnumProperty items: every named 3D object in the TDO library plus
-    every species-embedded 3D object (e.g. 'Petal, daylily')."""
-    try:
-        from .operators import get_library
-        lib, tdo_lib = get_library()
-        names = set(tdo_lib.names()) if tdo_lib else set()
-        if lib is not None:
-            names |= set(lib.embedded_tdo_names())
-        names = sorted(names)
-    except Exception:
-        names = []
-    if not names:
-        names = [DEFAULT_TDO_NAME]
-    return [(n, n, "") for n in names]
-
-
-def _tdo_enum_names():
-    """Set of identifiers the shape enums currently accept."""
-    try:
-        return {item[0] for item in _tdo_name_items(None, None)}
-    except Exception:
-        return {DEFAULT_TDO_NAME}
-
-
-def _tdo_default_index():
-    """Integer default for function-backed shape enums (Blender 5 requirement).
-
-    When an EnumProperty uses an items callback, Blender requires the default
-    to be an integer index (string identifiers are rejected at registration).
-    The item's identifier is the TDO name string, so reading the knob still
-    yields the name; only the default must be the matching index.
-    """
-    try:
-        items = _tdo_name_items(None, None)
-    except Exception:
-        return 0
-    for i, item in enumerate(items):
-        if item[0] == DEFAULT_TDO_NAME:
-            return i
-    return 0
 
 
 def knobs_for_step(step):
@@ -180,53 +140,21 @@ def _selected_plant():
     return _active_plant()
 
 
-def _knob_update(self, context):
-    """Knob changed by the user — save to the active plant, rebuild live.
-
-    P2d: only rebuild when an actual value changed since the last rebuild
-    (float epsilon comparison), so spurious update callbacks don't waste
-    rebuilds."""
-    global _loading
-    if _loading:
-        return
-    obj = _selected_plant()
-    if obj is None:
-        return
-    if _knobs_match_last_applied(obj, self):
-        return
-    try:
-        save_knobs_to_obj(obj, self)
-        # mark stale so the timer rebuilds it (even if selection moves first)
-        obj["ps_built_day"] = -1
-        from .animator import _poison
-        _poison.pop(obj.name, None)  # new knobs may fix a plant that failed
-    except Exception:
-        pass
-    _ensure_timer()
-
-
-def _knobs_match_last_applied(obj, knobs):
-    """True when every knob matches what was last rebuilt onto obj."""
-    stored = obj.get("ps_knobs")
-    if not stored:
-        return False
-    try:
-        prev = json.loads(stored)
-    except Exception:
-        return False
-    for pn, *_ in KNOB_DEFS:
-        if pn in prev and abs(float(prev[pn]) - float(getattr(knobs, pn))) > 1e-6:
-            return False
-    for pn, *_ in SHAPE_KNOB_DEFS:
-        if pn in prev and str(prev[pn]) != str(getattr(knobs, pn)):
-            return False
-    for pn, *_ in COLOR_KNOB_DEFS:
-        if pn in prev:
-            cur = [float(c) for c in getattr(knobs, pn)]
-            prev_c = [float(c) for c in prev[pn]]
-            if max(abs(a - b) for a, b in zip(prev_c, cur)) > 1e-6:
-                return False
-    return True
+def _saver(prop_name):
+    """The update callback of one slider: saves it onto the edited plants."""
+    def update(self, _context):
+        if _loading:
+            return
+        from .animator import edited_plants, mark_edited
+        value = _knob_value(self, prop_name)
+        for obj in edited_plants():
+            knobs = json.loads(obj.get("ps_knobs") or "{}")
+            if knobs.get(prop_name) != value:
+                knobs[prop_name] = value
+                obj["ps_knobs"] = json.dumps(knobs)
+                mark_edited(obj)
+        _ensure_timer()
+    return update
 
 
 def _hint(path):
@@ -236,7 +164,8 @@ def _hint(path):
 
 def _number_property(prop_name, path, label, lo, hi, default, _step):
     common = {"name": label, "description": _hint(path),
-              "update": _knob_update}
+              "update": _saver(prop_name),
+              "options": set()}  # not animatable: no plant would follow
     if prop_name in _BOOL_KNOBS:
         return BoolProperty(default=bool(default), **common)
     if prop_name in _INT_KNOBS:
@@ -250,15 +179,11 @@ class PSWizardKnobs(PropertyGroup):
 
     __annotations__ = {
         **{defn[0]: _number_property(*defn) for defn in KNOB_DEFS},
-        **{pn: EnumProperty(name=label, description=_hint(path),
-                            items=_tdo_name_items,
-                            default=_tdo_default_index(), update=_knob_update)
-           for pn, path, label, _step in SHAPE_KNOB_DEFS},
         **{pn: FloatVectorProperty(name=label,
                                    description=_hint(path),
                                    subtype='COLOR_GAMMA', size=3,
                                    min=0.0, max=1.0, default=(0.2, 0.6, 0.3),
-                                   update=_knob_update)
+                                   update=_saver(pn), options=set())
            for pn, path, label, _step in COLOR_KNOB_DEFS},
     }
 
@@ -427,19 +352,10 @@ def load_knobs_from_params(species, knobs):
                 _set_number(knobs, prop_name, val)
             except (TypeError, ValueError):
                 _set_number(knobs, prop_name, _default)
-        for prop_name, path, _label, _step in SHAPE_KNOB_DEFS:
-            val = _get_param_by_path(params, path)
-            name = _tdo_name_of(val)
-            # Species .pla files embed their own TDOs whose names may not be
-            # library items (e.g. "Trial") — assigning such a
-            # value to the shape enum raises. Fall back to the library default
-            # so loading any species into the wizard never crashes.
-            if name not in _tdo_enum_names():
-                name = DEFAULT_TDO_NAME
-            try:
-                setattr(knobs, prop_name, name)
-            except (TypeError, ValueError):
-                setattr(knobs, prop_name, DEFAULT_TDO_NAME)
+        if not isinstance(knobs, PropertyGroup):  # the sliders have none
+            for prop_name, path, _label, _step in SHAPE_KNOB_DEFS:
+                setattr(knobs, prop_name,
+                        _tdo_name_of(_get_param_by_path(params, path)))
         for prop_name, path, _label, _step in COLOR_KNOB_DEFS:
             val = _get_param_by_path(params, path)
             if val is None:
@@ -510,15 +426,18 @@ def _get_tdo_attr(tdo, attr):
 
 # ── per-plant knob storage ──
 
+def _knob_value(knobs, prop_name):
+    """A knob's value in the form ps_knobs keeps it in."""
+    value = getattr(knobs, prop_name)
+    if isinstance(value, (str, int, float)):
+        return value if isinstance(value, str) else float(value)
+    return [float(c) for c in value]
+
+
 def _knobs_to_dict(knobs):
-    d = {}
-    for pn, *_ in KNOB_DEFS:
-        d[pn] = float(getattr(knobs, pn))
-    for pn, *_ in SHAPE_KNOB_DEFS:
-        d[pn] = str(getattr(knobs, pn))
-    for pn, *_ in COLOR_KNOB_DEFS:
-        d[pn] = [float(c) for c in getattr(knobs, pn)]
-    return d
+    return {pn: _knob_value(knobs, pn)
+            for pn, *_ in KNOB_DEFS + SHAPE_KNOB_DEFS + COLOR_KNOB_DEFS
+            if hasattr(knobs, pn)}
 
 
 def _dict_to_knobs(d, knobs):
@@ -528,12 +447,10 @@ def _dict_to_knobs(d, knobs):
                 _set_number(knobs, pn, d[pn])
             except (TypeError, ValueError):
                 pass
-    for pn, *_ in SHAPE_KNOB_DEFS:
-        if pn in d:
-            try:
+    if not isinstance(knobs, PropertyGroup):  # the sliders have none
+        for pn, *_ in SHAPE_KNOB_DEFS:
+            if pn in d:
                 setattr(knobs, pn, str(d[pn]))
-            except (TypeError, ValueError):
-                pass
     for pn, *_ in COLOR_KNOB_DEFS:
         if pn in d:
             try:

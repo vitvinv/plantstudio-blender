@@ -6,8 +6,8 @@ picture is drawn when it is first needed and kept next to its .json file.
 """
 
 import os
-import re
 import traceback
+import zlib
 from types import SimpleNamespace
 
 import bpy
@@ -29,8 +29,9 @@ _group_items = []  # Blender needs the strings of dynamic enums kept alive
 def _json_names(folder):
     if not os.path.isdir(folder):
         return []
-    return [fn[:-5] for fn in sorted(os.listdir(folder), key=str.lower)
-            if fn.endswith(".json") and not fn.endswith(".strategy.json")]
+    return sorted((fn[:-5] for fn in os.listdir(folder)
+                   if fn.endswith(".json")
+                   and not fn.endswith(".strategy.json")), key=str.lower)
 
 
 def plant_groups():
@@ -128,9 +129,12 @@ def _pixels(picture):
 
 
 def _draw_picture(path, source):
+    from .core.posing import from_json
     from .core.thumbnail import draw_picture, save_png
-    params, _base, _name, day, _extra = load_source(**source)
-    save_png(path, draw_picture(params, day, 280, get_library()[1]))
+    params, _base, _name, day, extra = load_source(**source)
+    save_png(path, draw_picture(params, day, extra.get("ps_seed", 280),
+                                get_library()[1],
+                                from_json(extra.get("ps_poses"))))
 
 
 def free_pictures():
@@ -154,8 +158,9 @@ def _plant_button(layout, group, name, prop, apply, show_picture, text=None):
 
 
 def _menu_id(group, apply):
+    # Blender takes short names in Latin letters; a group can have any name
     return ("PS_MT_apply_" if apply else "PS_MT_add_") \
-        + re.sub(r"\W", "_", group)
+        + f"{zlib.crc32(group.encode()):08x}"
 
 
 def _make_group_draw(group, apply):
@@ -193,6 +198,9 @@ def _draw_menu(layout, apply):
         icon = ({"icon": 'RNA'} if group == BREEDS
                 else {"icon_value": group_icon(group)})
         layout.menu(_menu_id(group, apply), text=group, **icon)
+    if not apply:
+        layout.operator("plantstudio.import_pla", text="Import .pla Files...",
+                        icon='IMPORT')
 
 
 class PS_MT_add(bpy.types.Menu):

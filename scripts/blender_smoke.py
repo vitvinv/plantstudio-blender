@@ -24,12 +24,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.dont_write_bytecode = True
 
 import bpy  # noqa: E402
+import numpy as np  # noqa: E402
 
 import plantstudio_blender  # noqa: E402
 
 plantstudio_blender.register()
-from plantstudio_blender import (animator, operators, param_panel,  # noqa: E402
-                                 picker, scene_bridge, ui_panel, wizard)
+from plantstudio_blender import (animator, importer, operators, poser,  # noqa: E402
+                                 param_panel, picker, scene_bridge, ui_panel,
+                                 wizard)
+from plantstudio_blender.core.decimate import simplify_mesh  # noqa: E402
 
 PS = bpy.ops.plantstudio
 SCENE = bpy.context.scene
@@ -157,7 +160,7 @@ def test_icons_have_blenders_size_and_colour():
         preferences=SimpleNamespace(
             themes=themes, system=SimpleNamespace(ui_scale=1.25))))
     try:
-        for name in ("dice", "stages", icons.OTHER_GROUP, *icons.STEPS,
+        for name in ("dice", "stages", "pose", icons.OTHER_GROUP, *icons.STEPS,
                      *icons.GROUPS.values()):
             icons.icon(name)
     finally:
@@ -207,6 +210,7 @@ def test_saved_plant_pictures():
     assert picker._picture("Cat", "mine", "preset_name")
     assert open(path, "rb").read() != before, "saved again, old picture"
     # a file that can't be drawn has no picture, nothing worse
+    os.makedirs(operators.BREEDS_DIR, exist_ok=True)
     bad = os.path.join(operators.BREEDS_DIR, "bad.json")
     with open(bad, "w") as f:
         f.write("{")
@@ -293,6 +297,7 @@ def test_convert_to_mesh():
 def test_breeding_row():
     parent = add("Daylily", 40)
     parent.location = (3, 1, 0)
+    SCENE.ps_breeder.breeding_seed = 282  # none of these matures early
     first, second = breed(parent), breed(parent)
     assert bpy.context.selected_objects == [parent] and active() == parent
     assert all(k["ps_day"] <= 40 and k["ps_day"] > 20 for k in first + second)
@@ -348,13 +353,407 @@ def test_zero_sliders_still_draw():
         assert shape(obj)[1] > 0, knob
 
 
+def test_import_pla():
+    source = os.path.join(operators.DATA_DIR, "Wildflowers.pla")
+    text = open(source, encoding="latin-1").read()
+    starts = [i for i in range(len(text)) if text.startswith("[", i)
+              and "start PlantStudio plant" in text[i:i + 99]]
+    text = text[starts[0]:starts[1]]
+    title = text[1:text.index("]")]
+    text = text.replace("Name=", "Name=my own ")  # not in the library
+    group = "\u041c\u043e\u0438 plants " + "x" * 60  # no Latin letters, too long
+    path = os.path.join(HOME, group + ".pla")
+    with open(path, "w", encoding="latin-1") as f:
+        f.write(text + text.replace(f"[{title}]", "[a/b: <new>]") + text)
+    for _ in range(2):  # again: replaces them
+        PS.import_pla(directory=HOME, files=[{"name": group + ".pla"}])
+        assert picker.plant_groups()[group] == [
+            (name, "preset_name") for name in
+            sorted(["ab new", title, title + " 2"], key=str.lower)]
+    os.remove(path)
+    original = add(title)
+    obj = load(group, title)
+    assert obj["ps_day"] == original["ps_day"] and shape(obj)[1] > 0
+    obj["ps_seed"] = 280
+    animator.refresh_stale_plants()
+    assert shape(obj) == shape(original)
+    assert [tuple(v.co) for v in obj.data.vertices] == \
+        [tuple(v.co) for v in original.data.vertices]
+    # it is no breed: saved into a category, with its edits
+    SCENE.ps_wizard_knobs.knob_leaf_scale = 7
+    PS.save_preset(preset_name="tiny", category="NEW", new_category="Cat")
+    copy = load("Cat", "tiny")
+    assert operators.params_for_object(copy).leafTdoParams.scaleAtFullSize == 7
+    # nothing to import
+    for name, text in (("empty.pla", ""), ("bad.pla", "[x] start PlantStudio "
+                       "plant <v2.0>\nFace [kLeafFaceColor] =blue\n")):
+        with open(os.path.join(HOME, name), "w") as f:
+            f.write(text)
+        try:
+            PS.import_pla(directory=HOME, files=[{"name": name}])
+            raise AssertionError(f"{name} was imported")
+        except RuntimeError as e:
+            assert name in str(e), e
+
+
+def test_import_spares_other_plants():
+    source = os.path.join(operators.DATA_DIR, "Wildflowers.pla")
+    text = open(source, encoding="latin-1").read()
+    text = text[:text.index("start PlantStudio plant", 200)].rsplit("[", 1)[0]
+    title = text[text.index("[") + 1:text.index("]")]
+    folder = os.path.join(operators.USER_PRESETS_DIR, "plants")
+
+    def bring(where):
+        os.makedirs(os.path.join(HOME, where), exist_ok=True)
+        with open(os.path.join(HOME, where, "plants.pla"), "w",
+                  encoding="latin-1") as f:
+            f.write(text)
+        PS.import_pla(directory=os.path.join(HOME, where),
+                      files=[{"name": "plants.pla"}])
+        return sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+
+    assert bring("a") == bring("a") == [f"{title}.json"]
+    # another file with the same name
+    assert bring("b") == bring("b") == bring("a") == [f"{title} 2.json",
+                                                      f"{title}.json"]
+    # a plant the user saved there
+    add("Daylily")
+    PS.save_preset(preset_name=title, category="NEW", new_category="plants")
+    assert bring("a") == bring("a") == [f"{title} 2.json", f"{title} 3.json",
+                                        f"{title}.json"]
+    assert load("plants", title)["ps_base_species"] == "Daylily"
+    shutil.rmtree(folder)
+
+
+def test_saving_over_a_preset_warns():
+    dialog = operators.PS_OT_save_preset
+    obj = add("Daylily")
+    PS.save_preset(preset_name="twice", category="NEW", new_category="Cat")
+
+    def warning(**fields):
+        said = []
+        layout = SimpleNamespace(prop=lambda *a: None,
+                                 label=lambda text, icon: said.append(text))
+        self = SimpleNamespace(layout=layout, category="NEW",
+                               new_category="Cat", **fields)
+        self._path = lambda obj: dialog._path(self, obj)
+        dialog.draw(self, SimpleNamespace(active_object=obj))
+        return said
+
+    assert "'twice'" in warning(preset_name="twice")[0]
+    assert not warning(preset_name="once")
+    obj = breed(obj)[0]  # offspring go to a folder of their own
+    assert not warning(preset_name="twice")
+
+
+def leaves(obj):
+    """Numbers of the leaves that are on the plant (old ones fall off)."""
+    parts = poser.posed_plant(obj).parts
+    return sorted(number for number in set(poser._Shape(obj).owners.tolist())
+                  if parts[number].getName() == "leaf")
+
+
+def places(obj):
+    return [tuple(v.co) for v in obj.data.vertices]
+
+
+def test_posing():
+    obj = add("coreopsis")
+    before = places(obj)
+    leaf = leaves(obj)[2]
+    pose = SCENE.ps_pose
+    pose.bend = 1  # nothing is picked: changes nothing
+    assert "ps_poses" not in obj and pose.scale == 100
+    # X and Del must end here: Blender would delete the plant
+    assert {"X", "DEL"} <= {event["type"] for name, event, _
+                            in poser.PoseTool.bl_keymap
+                            if name == "plantstudio.hide_part"}
+    assert PS.hide_part() == {'CANCELLED'}
+    PS.pick_part(part=leaf)
+    pose.bend, pose.scale = 1.0, 200
+    animator.refresh_stale_plants()
+    assert abs(pose.bend - 1) < 1e-3 and pose.scale == 200
+    assert places(obj) != before
+    posed = places(obj)
+    # stays through settings that don't change how the plant grows
+    obj["ps_stem_sides"] = 5
+    animator.refresh_stale_plants()
+    obj["ps_stem_sides"] = 3
+    animator.refresh_stale_plants()
+    assert places(obj) == posed
+    # another seed is another plant; back again brings the pose back
+    obj["ps_seed"] = 281
+    animator.refresh_stale_plants()
+    other = add("coreopsis")
+    other["ps_seed"] = 281
+    animator.refresh_stale_plants()
+    assert places(obj) == places(other)
+    select(obj)
+    obj["ps_seed"] = 280
+    animator.refresh_stale_plants()
+    assert places(obj) == posed
+    # hidden, shown again
+    PS.hide_part()
+    animator.refresh_stale_plants()
+    assert pose.hide and len(obj.data.vertices) < len(before)
+    PS.hide_part()
+    animator.refresh_stale_plants()
+    assert places(obj) == posed
+    PS.reset_pose(part=leaf)
+    animator.refresh_stale_plants()
+    assert places(obj) == before and "ps_poses" not in obj
+
+
+def test_poses_are_saved():
+    for old in scene_bridge.plants():  # one plant per species is exported
+        bpy.data.objects.remove(old)
+    obj = add("coreopsis")
+    PS.pick_part(part=leaves(obj)[2])
+    SCENE.ps_pose.twist = 2
+    animator.refresh_stale_plants()
+    PS.save_preset(preset_name="posed", category="NEW", new_category="Cat")
+    PS.export_plant_config()
+    with open(os.path.join(operators.export_dir_for(bpy.context),
+                           "coreopsis_280.json")) as f:
+        assert json.load(f)["poses"] == json.loads(obj["ps_poses"])
+    copy = load("Cat", "posed")
+    assert copy["ps_seed"] == 280 and places(copy) == places(obj)
+    animator.mark_edited(copy)
+    animator.refresh_stale_plants()
+    assert places(copy) == places(obj)
+    # applied to another plant, and gone with the next one applied
+    target = add("Daylily")
+    target["ps_seed"] = 5
+    target["ps_pct"] = obj["ps_pct"]
+    PS.load_preset(preset_category="Cat", preset_name="posed", apply=True)
+    assert target["ps_seed"] == 280 and "ps_poses" in target
+    PS.load_preset(species_name="Daylily", preset_category="",
+                   preset_name="", apply=True)
+    assert "ps_poses" not in target
+    # offspring have parts of their own
+    kid = breed(obj)[0]
+    assert "ps_poses" not in kid
+    # the stages of a posed plant are posed as well
+    before = set(bpy.data.objects)
+    select(obj)
+    PS.growth_stages(count=2)
+    oldest = max(set(bpy.data.objects) - before, key=lambda o: o["ps_day"])
+    assert oldest["ps_poses"] == obj["ps_poses"]
+
+
+def test_posed_plants_of_the_original():
+    PS.load_preset(species_name="fuchsia", preset_name="", breed_name="")
+    ours = active()
+    assert ours["ps_seed"] == 13 and len(json.loads(ours["ps_poses"])) == 24
+    source = os.path.join(operators.DATA_DIR, "Tutorial Lesson - Posing.pla")
+    PS.import_pla(directory=os.path.dirname(source),
+                  files=[{"name": os.path.basename(source)}])
+    obj = load("Tutorial Lesson - Posing", "Black-eyed Susan")
+    assert len(json.loads(obj["ps_poses"])) == 17
+    assert len(poser.posed_plant(obj).looks) == 17
+    # a damaged pose costs only itself
+    with open(source, encoding="latin-1") as f:
+        text = f.read()
+    path = os.path.join(HOME, "damaged.pla")
+    with open(path, "w", encoding="latin-1") as f:
+        f.write(text.replace("part type =", "part =", 1)
+                .replace("part number =", "part number =x", 2))
+    _group, names, problems = importer.import_plants(path)
+    assert names == ["Black-eyed Susan"] and "2 damaged" in problems[0]
+    assert len(json.loads(load("damaged", names[0])["ps_poses"])) == 15
+
+
+def test_part_under_a_ray():
+    obj = add("Daylily")
+    shape = poser._Shape(obj)
+    leaf = leaves(obj)[1]
+    corners = shape.corners({leaf})
+    face = corners[-3:].mean(axis=0)
+    from mathutils import Vector
+    from mathutils.geometry import normal
+    out = normal(*(Vector(p) for p in corners[-3:].tolist()))
+    start = Vector(face.tolist()) + out * 1e-4
+    assert shape.part_on_ray(start, -out) == leaf
+    assert shape.part_on_ray(Vector((9, 9, 9)), Vector((1, 0, 0))) == 0
+    # a hidden part is still there to click, but behind the visible ones
+    PS.pick_part(part=leaf)
+    SCENE.ps_pose.hide = True
+    shape = poser._Shape(obj)
+    assert leaf in shape.hidden and len(shape.corners({leaf})) == len(corners)
+    # it is what the mesh shows, also after another plant was grown
+    other = add("corn")
+    animator.mark_edited(obj)
+    animator.refresh_stale_plants()
+    animator.grown_plant(other)
+    shape = poser._Shape(obj)
+    assert leaf in shape.hidden
+    points = [tuple(p) for p in shape.points[:len(obj.data.vertices)].tolist()]
+    assert points == places(obj)
+    # an orthographic view looks from far away: parts that touch stay apart
+    obj = add("red tulip")
+    obj["ps_seed"] = 7708
+    animator.refresh_stale_plants()
+    shape = poser._Shape(obj)
+    ahead = Vector((0, 1, 0))
+    for corners in shape.points[shape.faces].tolist():
+        middle = sum(map(Vector, corners), Vector()) / 3
+        assert shape.part_on_ray(middle - ahead * 500, ahead) == \
+            shape.part_on_ray(middle - ahead, ahead)
+
+
+def test_sliders_take_no_keyframes():
+    """A keyframe on them would change whatever plant is active."""
+    for group, browsing in (("ps_pose", {"is_open"}), ("ps_wizard_knobs", {}),
+                            ("ps_params", {"section", "search"})):
+        found = {p.identifier for p in getattr(SCENE, group).bl_rna.properties
+                 if p.is_animatable}
+        assert found <= {"name", *browsing}, found
+
+
+def test_decimate_without_blender():
+    """core/decimate.py gives the mesh of the modifier, to the last bit."""
+    def numbers(mesh):
+        points = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+        mesh.vertices.foreach_get("co", points)
+        return points.reshape(-1, 3), [list(p.vertices) for p in mesh.polygons]
+
+    for species, ratio in (("Daylily", 0.2), ("clover", 0.5), ("rose", 0.05)):
+        obj = add(species)
+        points, faces = numbers(obj.data)
+        obj.modifiers.new("Decimate", 'DECIMATE').ratio = ratio
+        bpy.context.view_layer.update()
+        real = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        real_points, real_faces = numbers(real.data)
+        ours = simplify_mesh(points, faces, range(len(faces)), ratio)
+        assert len(real_faces) < len(faces)
+        assert ours["faces"] == real_faces, species
+        assert np.array_equal(np.float32(ours["vertices"]), real_points)
+
+
+def my_leaf():
+    """A folded leaf: points up in the top view, its face to the viewer."""
+    mesh = bpy.data.meshes.new("My leaf")
+    mesh.from_pydata([(0, 0, 0), (-1, 2, 1), (0, 4, 0), (1, 2, 1)], [],
+                     [(0, 2, 1), (0, 3, 2)])
+    obj = bpy.data.objects.new("My leaf", mesh)
+    SCENE.collection.objects.link(obj)
+    return obj
+
+
+def test_own_mesh_as_leaf():
+    leaf = my_leaf()
+    obj = add("corn")
+    base = shape(obj)
+    PS.shape_from_mesh(param="kLeafObject3D", mesh="My leaf")
+    animator.refresh_stale_plants()
+    assert SCENE.ps_params.kLeafObject3D == "My leaf"
+    assert shape(obj) != base
+    tdo = operators.params_for_object(obj).leafTdoParams.object3D
+    assert tdo.points == [(0, 0, 0), (37.5, -75, 37.5), (0, -150, 0),
+                          (-37.5, -75, 37.5)], tdo.points
+    # the front has to stay the front: same way round as PlantStudio's leaves
+    def faces_up(tdo):
+        total = 0
+        for a, b, c in tdo.triangles:
+            (ax, ay, _), (bx, by, _), (cx, cy, _) = (
+                tdo.points[i - 1] for i in (a, b, c))
+            total += (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+        return total > 0
+    corn = operators.get_library()[1].get("Leaf, corn")
+    assert faces_up(tdo) and faces_up(corn)
+    leaf.scale = (-1, 1, 1)
+    bpy.context.view_layer.update()
+    PS.shape_from_mesh(param="kLeafObject3D", mesh="My leaf")
+    assert faces_up(operators.params_for_object(obj).leafTdoParams.object3D)
+    # the plant has its own copy: the mesh can go, children inherit it
+    bpy.data.objects.remove(leaf)
+    own = shape(obj)
+    PS.save_preset(preset_name="own", category="NEW", new_category="Cat")
+    copy = load("Cat", "own")
+    copy["ps_seed"] = obj["ps_seed"]
+    animator.refresh_stale_plants()
+    assert shape(copy) == own
+    strategy = SCENE.ps_breeder.strategy_json
+    SCENE.ps_breeder.strategy_json = json.dumps(
+        {"firstPlantWeights": [0] * 30})  # all from parent B
+    kid = breed(add("Daylily"), obj)[0]
+    SCENE.ps_breeder.strategy_json = strategy
+    params = operators.params_for_object(kid)
+    assert params.leafTdoParams.object3D.name == "My leaf"
+    # back to a shape of the library
+    select(obj)
+    SCENE.ps_params.kLeafObject3D = "Leaf, violet"
+    animator.refresh_stale_plants()
+    assert SCENE.ps_params.kLeafObject3D == "Leaf, violet"
+    assert shape(obj) not in (own, base)
+
+
+def test_own_mesh_that_is_too_heavy():
+    leaf = my_leaf()
+    leaf.modifiers.new("more", 'SUBSURF').levels = 6
+    select(add("corn"))
+    before = active().get("ps_params")
+    try:
+        PS.shape_from_mesh(param="kLeafObject3D", mesh=leaf.name)
+        raise AssertionError("accepted")
+    except RuntimeError as e:
+        assert "Decimate" in str(e), e
+    leaf.modifiers.clear()
+    leaf.scale = (0, 0, 0)
+    bpy.context.view_layer.update()
+    try:
+        PS.shape_from_mesh(param="kLeafObject3D", mesh=leaf.name)
+        raise AssertionError("accepted")
+    except RuntimeError as e:
+        assert "no size" in str(e), e
+    assert active().get("ps_params") == before
+    bpy.data.objects.remove(leaf)
+
+
+def test_sliders_change_all_selected():
+    a, b, c = add("Daylily"), add("blue star grass"), add("clover")
+    select(a, b)
+    wizard._loading = True  # what a click on the plant does
+    wizard.load_knobs_from_obj(a, SCENE.ps_wizard_knobs)
+    wizard._loading = False
+    before = {o: json.loads(o["ps_knobs"]) for o in (a, b, c)}
+    SCENE.ps_wizard_knobs.knob_leaf_scale = 33
+    SCENE.ps_params.kGeneralLineDivisions = 5
+    SCENE.ps_params.kLeafObject3D = "Leaf, violet"
+    for obj in (a, b):  # that slider and nothing else
+        assert json.loads(obj["ps_knobs"]) == {**before[obj],
+                                               "knob_leaf_scale": 33.0}
+        params = operators.params_for_object(obj)
+        assert params.pGeneral.lineDivisions == 5
+        assert params.leafTdoParams.object3D == "Leaf, violet"
+    assert json.loads(c["ps_knobs"]) == before[c] and "ps_params" not in c
+    animator.refresh_stale_plants()
+    # age, growth and stem sides have no slider callback
+    a["ps_pct"] = 50.0
+    a["ps_stem_sides"] = 6
+    a["ps_seed"] = 7
+    animator.refresh_stale_plants()
+    assert a["ps_day"] == round(a["ps_maturity"] / 2)
+    assert b["ps_day"] == round(b["ps_maturity"] / 2) != a["ps_day"]
+    assert b["ps_built_sides"] == 6 and b["ps_seed"] == 280
+    assert c["ps_stem_sides"] == 3
+    b.keyframe_insert('["ps_day"]', frame=1)  # animated: keeps its growth
+    a["ps_day"] = 20
+    day = b["ps_day"]
+    animator.refresh_stale_plants()
+    assert (a["ps_built_day"], b["ps_day"]) == (20, day)
+    a.select_set(False)  # active but not selected: edited alone
+    SCENE.ps_wizard_knobs.knob_leaf_scale = 44
+    assert json.loads(b["ps_knobs"])["knob_leaf_scale"] == 33.0
+
+
 def test_export_params_only_when_needed():
     folder = os.path.join(HOME, "params_export")
     SCENE.ps_props.export_dir = folder
     for plant in animator._plants():
         bpy.data.objects.remove(plant)
     plain, edited = add("Daylily"), add("rose")
-    # touching the wizard saves every slider, rounded to 32-bit floats
+    # 0.8.0 saved every slider at once, rounded to 32-bit floats
     select(plain)
     wizard.load_knobs_from_obj(plain, SCENE.ps_wizard_knobs)
     wizard.save_knobs_to_obj(plain, SCENE.ps_wizard_knobs)
@@ -411,6 +810,38 @@ def test_strategy_survives_browsing_sections():
     assert breeder.section_mutation == 80, "sliders must show the loaded values"
     breeder.strategy_json = ""
     breeder.mutation_scale = 100
+
+
+def test_colors_breed_apart_from_the_shape():
+    breeder = SCENE.ps_breeder
+    a, b = add("sunflower"), add("purple flower plant")
+
+    def kid_values(**sliders):
+        for name, value in sliders.items():
+            setattr(breeder, name, value)
+        breeder.breeding_seed = 1
+        params = params_to_dict(
+            operators.params_for_object(breed(a, b)[0]))
+        for name in sliders:
+            breeder.property_unset(name)
+        return ({k: v for k, v in params.items() if "olor" in k},
+                {k: v for k, v in params.items() if "olor" not in k})
+
+    from plantstudio_blender.core.breeding import params_to_dict
+    own = [params_to_dict(operators.params_for_object(o)) for o in (a, b)]
+    colors, shape_ = kid_values(shape_weight=100, mutation_scale=0,
+                                color_weight=0, color_mutation=0)
+    assert colors == {k: own[1][k] for k in colors}, "parent B's colors"
+    changed = {k for k in shape_ if shape_[k] != own[0][k]}
+    assert not changed, changed
+    # one slider group leaves the other alone
+    same_colors, new_shape = kid_values(color_weight=0, color_mutation=0)
+    assert same_colors == colors and new_shape != shape_
+    # a color mutates a little when asked for a little
+    few, _ = kid_values(color_weight=0, color_mutation=10)
+    assert few != colors
+    assert max(abs(x - y) for k in colors
+               for x, y in zip(few[k], colors[k])) < 20
 
 
 def test_edited_breed_keeps_edits():
@@ -560,6 +991,45 @@ def test_stem_sides():
     assert shape(obj) == after
 
 
+def corners(obj, part):
+    """Texture positions of the corners of a plant part's faces."""
+    slot = json.loads(obj["ps_slots"])[part][0]
+    uv = obj.data.uv_layers.active.uv
+    return [tuple(uv[i].vector) for p in obj.data.polygons
+            if p.material_index == slot for i in p.loop_indices]
+
+
+def test_uv_map():
+    obj, other = add("Daylily"), add("rose")
+    assert not obj.data.uv_layers, "files stay light unless it is asked for"
+    before = [tuple(v.co) for v in obj.data.vertices]
+    select(obj, other)
+    PS.toggle_uv()
+    for plant in (obj, other):
+        assert [u.name for u in plant.data.uv_layers] == ["UVMap"]
+        for part in ("leaf", "petals row 1 female"):
+            if part in json.loads(plant["ps_slots"]):
+                us, vs = zip(*corners(plant, part))
+                assert (min(us), max(us), min(vs), max(vs)) == (0, 1, 0, 1)
+    assert [tuple(v.co) for v in obj.data.vertices] == before
+    # the tip of a leaf is the picture's top: far from where the leaf starts
+    obj["ps_day"] = 30
+    animator.refresh_stale_plants()
+    assert [u.name for u in obj.data.uv_layers] == ["UVMap"], "regrown"
+    # a mesh with a UV map keeps its own
+    leaf = my_leaf()
+    own = [(.1, .2), (.3, .4), (.5, .6), (.7, .8), (.9, .1), (.2, .3)]
+    leaf.data.uv_layers.new().uv.foreach_set(
+        "vector", [c for uv in own for c in uv])
+    PS.shape_from_mesh(param="kLeafObject3D", mesh="My leaf")
+    animator.refresh_stale_plants()
+    found = {tuple(round(c, 3) for c in uv) for uv in corners(obj, "leaf")}
+    assert found == set(own), found
+    bpy.data.objects.remove(leaf)
+    PS.toggle_uv()
+    assert not obj.data.uv_layers and not other.data.uv_layers
+
+
 def test_growth_stages():
     parent = add("Daylily", 40)
     parent.location = (2, 40, 0)
@@ -657,6 +1127,10 @@ def test_panel_draws():
         def panel(self, _idname, default_closed=False):
             return self, self
 
+        def panel_prop(self, data, name):
+            assert isinstance(getattr(data, name), bool)
+            return self, self
+
         def __getattr__(self, _name):  # row, column, label, operator...
             return lambda *a, **k: self
 
@@ -739,6 +1213,9 @@ def test_growth_render_from_jpeg_scene():
 def main():
     failed = []
     tests = [f for name, f in globals().items() if name.startswith("test_")]
+    if "--" in sys.argv:  # "-- 1 3": every third test, from the second on
+        first, step = map(int, sys.argv[sys.argv.index("--") + 1:])
+        tests = tests[first::step]
     try:
         for test in tests:
             select(add("Daylily"))

@@ -18,8 +18,6 @@ class MeshTurtle:
         self.matrixStack.append(self.currentMatrix)
         self.numMatrixesUsed = 1
         self.scale_pixelsPerMm = 1.0
-        self.currentColor = (100, 200, 100)
-        self.currentLineWidth = 1.0
         self.lineDivisions = 3
         self.stemSides = PIPE_FACES
         self._stroke_counter = 0
@@ -64,12 +62,6 @@ class MeshTurtle:
     def setScale_pixelsPerMm(self, s):
         self.scale_pixelsPerMm = s
 
-    def setLineColor(self, color):
-        self.currentColor = tuple(color)
-
-    def setLineWidth(self, width):
-        self.currentLineWidth = width
-
     # ── rotation (256-degree units) ──
 
     def rotateX(self, angle):
@@ -89,36 +81,19 @@ class MeshTurtle:
         m = self.currentMatrix
         return (m.a1, m.b1, m.c1, m.a2, m.b2, m.c2)
 
-    def drawInMillimeters(self, mm, partID=0, cap_start=True, cap_end=True,
-                          segment_index=None, segment_count=None, stroke_id=None):
-        """Draw a line segment of the current width as a pipe."""
-        start = self.position()
-        self.currentMatrix.move(mm * self.scale_pixelsPerMm)
-        end = self.position()
-        radius = self.currentLineWidth * self.scale_pixelsPerMm * 0.5
-        self.mesh_buffer.add_pipe(
-            (start.x, start.y, start.z),
-            (end.x, end.y, end.z),
-            radius, radius, self.stemSides, self.currentColor,
-            cap_start=cap_start, cap_end=cap_end, part_id=partID,
-            segment_index=segment_index, segment_count=segment_count,
-            stroke_id=stroke_id)
-        return None
-
     def drawPipe(self, start, end, radiusStart, radiusEnd, faces, color,
-                 basis_start=None, basis_end=None, cap_start=True, cap_end=True,
-                 part_id=None, segment_index=None, segment_count=None,
+                 basis_start=None, basis_end=None, part_id=None, segment_index=None, segment_count=None,
                  stroke_id=None):
         self.mesh_buffer.add_pipe(
             (start.x, start.y, start.z),
             (end.x, end.y, end.z),
             radiusStart, radiusEnd, faces, color,
             basis_start=basis_start, basis_end=basis_end,
-            cap_start=cap_start, cap_end=cap_end, part_id=part_id,
+            part_id=part_id,
             segment_index=segment_index, segment_count=segment_count,
             stroke_id=stroke_id)
 
-    def drawTriangleSet(self, tdo_points, triangles, scale, color, part_id=None,
+    def drawTriangleSet(self, tdo, scale, color, part_id=None,
                          part_key=None, lifecycle_stage=None, back_color=None):
         """Draw a TDO mesh (points + 1-based triangle indices) transformed.
 
@@ -126,6 +101,7 @@ class MeshTurtle:
         (moveInMillimeters applies scale_pixelsPerMm). Convert to meters
         BEFORE the transform so rotation doesn't amplify ~1000x.
         """
+        tdo_points, triangles = tdo.points, tdo.triangles
         pos = self.currentMatrix.position
         self.mesh_buffer.triangle_set_records.append({
             "scale": float(scale),
@@ -157,8 +133,12 @@ class MeshTurtle:
         # only points a triangle uses: unused ones would be loose vertices
         index = {i: buffer.add_point(*transformed[i - 1])
                  for i in dict.fromkeys(i for tri in triangles for i in tri)}
-        for (i, j, k) in triangles:
-            buffer.add_face(index[i], index[j], index[k], color)
+        if buffer.face_uvs is None:
+            for (i, j, k) in triangles:
+                buffer.add_face(index[i], index[j], index[k], color)
+        else:
+            for (i, j, k), uv in zip(triangles, tdo.corner_uvs()):
+                buffer.add_face(index[i], index[j], index[k], color, uv)
         buffer.current_part_id = prev_part_id
         self.mesh_buffer.triangle_set_records[-1]["centroid"] = \
             (cx / n, cy / n, cz / n)

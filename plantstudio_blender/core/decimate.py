@@ -1,391 +1,456 @@
-"""QEM edge-collapse mesh simplification (Garland-Heckbert), pure stdlib.
+"""Blender's Decimate modifier (Collapse mode) without Blender.
 
-simplify_mesh reduces the face count of an indexed triangle mesh — the same
-{vertices, faces, face_colors} shape MeshBuffer.to_mesh_data returns — to
-max(min_faces, floor(n * ratio)) faces using greedy quadric-error edge
-collapses.
+A port of bmesh_decimate_collapse.cc, BLI_quadric and BLI_heap (GPL-2.0-or-later,
+Blender Authors). The result has the same vertices and faces as the modifier.
+For that the port also follows Blender in what looks like detail: 32-bit
+rounding, the order of the edges and which of two equal edges goes first.
 
-Locked edges are never collapsed: an edge with exactly 1 or more than 2
-adjacent faces (boundary / non-manifold) or whose two faces have different
-colors (color seam). Per-face colors therefore never bleed across part seams.
-
-Each collapse moves the surviving vertex to the quadric-optimal point for the
-pair clamped to the collapsed edge segment (midpoint fallback on singular or
-worse-than-midpoint solves), and keeps the endpoint nearest it — the surface
-reshapes along existing edges instead of folding or pulling inward (which
-would shrivel stems and petals). This matches the behaviour of Blender's
-Decimate modifier.
-
-The greedy order is deterministic: a min-heap keyed by (cost, edge_id) where
-edge_id is a stable integer rank per undirected edge, so pop order never
-depends on set/dict iteration order.
+To get exactly what the modifier gives, pass the vertices as the add-on's
+objects have them: in meters (turtle scale 0.001), with z up. In other axes
+another one of two equal edges may go first.
 """
 
-import heapq
+from array import array
+
+import numpy as np
 
 __all__ = ["simplify_mesh"]
 
+_INVALID = float(np.finfo(np.float32).max)  # cannot collapse for now
+_EPSILON = float(np.finfo(np.float32).eps)
+_FLAT = float(np.float32(1e-12))  # below this cost edges go by length
+_BOUNDARY_WEIGHT = 100.0
 
-def _plane_quadric(ax, ay, az, bx, by, bz, cx, cy, cz):
-    """Area-weighted plane quadric for a face (p0, p1, p2).
-
-    Stored as the upper triangle of a symmetric 4x4 matrix, row-major:
-    indices 0..9 map to [00, 01, 02, 03, 11, 12, 13, 22, 23, 33].
-    """
-    ux = bx - ax
-    uy = by - ay
-    uz = bz - az
-    vx = cx - ax
-    vy = cy - ay
-    vz = cz - az
-    nx = uy * vz - uz * vy
-    ny = uz * vx - ux * vz
-    nz = ux * vy - uy * vx
-    d = -(nx * ax + ny * ay + nz * az)
-    return (nx * nx, nx * ny, nx * nz, nx * d,
-            ny * ny, ny * nz, ny * d,
-            nz * nz, nz * d,
-            d * d)
+_cell = array("f", [0.0])
 
 
-def _face_normal(p0, p1, p2):
-    """Normal of the triangle (p0, p1, p2) in face order (not normalized)."""
-    ux = p1[0] - p0[0]
-    uy = p1[1] - p0[1]
-    uz = p1[2] - p0[2]
-    vx = p2[0] - p0[0]
-    vy = p2[1] - p0[1]
-    vz = p2[2] - p0[2]
-    return (uy * vz - uz * vy,
-            uz * vx - ux * vz,
-            ux * vy - uy * vx)
+def _f32(x):
+    _cell[0] = x
+    return _cell[0]
 
 
-def _quadric_error_at(q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, x, y, z):
-    """p^T Q p with p = (x, y, z, 1) for a symmetric quadric Q."""
-    return (q0 * x * x + 2.0 * q1 * x * y + 2.0 * q2 * x * z + 2.0 * q3 * x
-            + q4 * y * y + 2.0 * q5 * y * z + 2.0 * q6 * y
-            + q7 * z * z + 2.0 * q8 * z + q9)
+def _dot(a, b):
+    return a[:, 0] * b[:, 0] + a[:, 1] * b[:, 1] + a[:, 2] * b[:, 2]
 
 
-class _Decimator:
-    def __init__(self, vertices, faces, face_colors):
-        self.verts = [tuple(v) for v in vertices]
-        self.faces = [list(f) for f in faces]
-        self.colors = list(face_colors)
-        self.alive = [True] * len(self.faces)
-        self.active = len(self.faces)
-        self.vdead = [False] * len(self.verts)
-        self.vadj = [set() for _ in self.verts]
-        for fi, f in enumerate(self.faces):
-            for vi in f:
-                self.vadj[vi].add(fi)
-        self.vq = [[0.0] * 10 for _ in self.verts]
-        for fi, f in enumerate(self.faces):
-            a = self.verts[f[0]]
-            b = self.verts[f[1]]
-            c = self.verts[f[2]]
-            q = _plane_quadric(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2])
-            for vi in f:
-                target = self.vq[vi]
-                for k in range(10):
-                    target[k] += q[k]
-        self.heap = []
-        self.edge_ids = {}
-        self._edge_counter = 0
-        edge_faces = {}
-        for fi, f in enumerate(self.faces):
-            i, j, k = f
-            for e in ((i, j), (j, k), (i, k)):
-                lo, hi = (e[0], e[1]) if e[0] < e[1] else (e[1], e[0])
-                edge_faces.setdefault((lo, hi), []).append(fi)
-        for (lo, hi), flist in edge_faces.items():
-            if len(flist) == 2 and self.colors[flist[0]] == self.colors[flist[1]]:
-                self._push(lo, hi)
+def _cross(a, b):
+    return np.stack((a[:, 1] * b[:, 2] - a[:, 2] * b[:, 1],
+                     a[:, 2] * b[:, 0] - a[:, 0] * b[:, 2],
+                     a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]), axis=1)
 
-    def _pair_optimum(self, a, b):
-        """Best collapse cost and target for edge (a, b).
 
-        Returns (cost, keep, px, py, pz): the quadric error at the optimal
-        point (midpoint fallback on singular solve), the endpoint to keep
-        (the one nearest the optimal point; lowest id on ties), and the
-        optimal point itself.
-        """
-        qa = self.vq[a]
-        qb = self.vq[b]
-        q0 = qa[0] + qb[0]
-        q1 = qa[1] + qb[1]
-        q2 = qa[2] + qb[2]
-        q3 = qa[3] + qb[3]
-        q4 = qa[4] + qb[4]
-        q5 = qa[5] + qb[5]
-        q6 = qa[6] + qb[6]
-        q7 = qa[7] + qb[7]
-        q8 = qa[8] + qb[8]
-        q9 = qa[9] + qb[9]
-        ax, ay, az = self.verts[a]
-        bx, by, bz = self.verts[b]
-        mx = (ax + bx) * 0.5
-        my = (ay + by) * 0.5
-        mz = (az + bz) * 0.5
-        mid_err = _quadric_error_at(q0, q1, q2, q3, q4, q5, q6, q7, q8, q9,
-                                    mx, my, mz)
-        px, py, pz = mx, my, mz
-        a00, a01, a02 = q0, q1, q2
-        a10, a11, a12 = q1, q4, q5
-        a20, a21, a22 = q2, q5, q7
-        b0 = -q3
-        b1 = -q6
-        b2 = -q8
-        det = (a00 * (a11 * a22 - a12 * a21)
-               - a01 * (a10 * a22 - a12 * a20)
-               + a02 * (a10 * a21 - a11 * a20))
-        cost = mid_err
-        if det != 0.0:
-            detx = (b0 * (a11 * a22 - a12 * a21)
-                    - a01 * (b1 * a22 - a12 * b2)
-                    + a02 * (b1 * a21 - a11 * b2))
-            dety = (a00 * (b1 * a22 - a12 * b2)
-                    - b0 * (a10 * a22 - a12 * a20)
-                    + a02 * (a10 * b2 - b1 * a20))
-            detz = (a00 * (a11 * b2 - b1 * a21)
-                    - a01 * (a10 * b2 - b1 * a20)
-                    + b0 * (a10 * a21 - a11 * a20))
-            inv = 1.0 / det
-            sx = detx * inv
-            sy = dety * inv
-            sz = detz * inv
-            ex = bx - ax
-            ey = by - ay
-            ez = bz - az
-            seg_len2 = ex * ex + ey * ey + ez * ez
-            if seg_len2 > 0.0:
-                t = ((sx - ax) * ex + (sy - ay) * ey
-                     + (sz - az) * ez) / seg_len2
-                if t < 0.0:
-                    t = 0.0
-                elif t > 1.0:
-                    t = 1.0
-                sx = ax + t * ex
-                sy = ay + t * ey
-                sz = az + t * ez
-            s_err = _quadric_error_at(q0, q1, q2, q3, q4, q5, q6, q7, q8, q9,
-                                      sx, sy, sz)
-            if s_err < mid_err:
-                px, py, pz = sx, sy, sz
-                cost = s_err
-        da = ((px - ax) * (px - ax) + (py - ay) * (py - ay)
-              + (pz - az) * (pz - az))
-        db = ((px - bx) * (px - bx) + (py - by) * (py - by)
-              + (pz - bz) * (pz - bz))
-        if da <= db:
-            keep = a
-        else:
-            keep = b
-        return cost, keep, px, py, pz
+def _unit(v, inverse=False):
+    """Unit vectors, zero for the shortest ones. Blender has two versions of
+    this, v / length and v * (1 / length); their last digits differ."""
+    square = _dot(v, v)
+    good = square > 1e-35
+    length = np.sqrt(np.where(good, square, 1))[:, None]
+    return np.where(good[:, None],
+                    v * (1 / length) if inverse else v / length, 0)
 
-    def _edge_cost(self, a, b):
-        shared = self.vadj[a] & self.vadj[b]
-        if len(shared) != 2:
-            return None
-        flist = list(shared)
-        if self.colors[flist[0]] != self.colors[flist[1]]:
-            return None
-        cost, _keep, _px, _py, _pz = self._pair_optimum(a, b)
-        return cost
 
-    def _push(self, a, b):
-        cost = self._edge_cost(a, b)
-        if cost is None:
+def _vertex_normals(points, faces):
+    """Mean of the faces' normals by their angle at the vertex, with Blender's
+    formulas: Newell's for the faces and a fast acos for the angles."""
+    here = points[faces]
+    normals = np.zeros((len(faces), 3), dtype=np.float32)
+    for i in range(3):
+        a, b = here[:, i - 1], here[:, i]
+        less, more = a - b, a + b
+        normals += less[:, (1, 2, 0)] * more[:, (2, 0, 1)]
+    normals = _unit(normals, inverse=True)
+    normals[~normals.any(axis=1), 2] = 1
+    cos = _dot(_unit((here[:, (2, 0, 1)] - here).reshape(-1, 3)),
+               _unit((here[:, (1, 2, 0)] - here).reshape(-1, 3)))
+    f32 = np.float32
+    x = np.abs(cos)
+    x = np.where(x < 1, 1 - (1 - x), f32(1))
+    angle = np.sqrt(1 - x) * (
+        f32(1.5707963267) + x * (f32(-0.213300989) + x * (
+            f32(0.077980478) + x * f32(-0.02164095))))
+    angle = np.where(cos < 0, f32(np.pi) - angle, angle)
+    total = np.zeros_like(points)
+    np.add.at(total, faces.ravel(),
+              np.repeat(normals, 3, axis=0) * angle[:, None])
+    loose = np.bincount(faces.ravel(), minlength=len(points)) == 0
+    total[loose] = points[loose]
+    return _unit(total)
+
+
+def _edges_of(faces):
+    """The edges in the order Blender makes them, and the edge from every
+    corner to the next one."""
+    ends = np.sort(np.stack((faces[:, (2, 0, 1)], faces), axis=2)
+                   .reshape(-1, 2), axis=1).astype(np.int64)
+    _, first, edge = np.unique((ends[:, 0] << 32) | ends[:, 1],
+                               return_index=True, return_inverse=True)
+    low = ends[first, 0]
+    # big meshes: Blender sorts the edges into 8 tables
+    order = np.lexsort((first, low & 7 if len(faces) >= 1000 else low * 0))
+    place = np.empty_like(order)
+    place[order] = np.arange(len(order))
+    return ends[first[order]], place[edge].reshape(-1, 3)[:, (1, 2, 0)]
+
+
+def _planes(normals, points):
+    """Quadrics of planes: squared distance as a2 b2 c2 ab ac bc ad bd cd d2."""
+    a, b, c = normals.T
+    d = -_dot(normals, points.astype(float))
+    return np.stack((a * a, b * b, c * c, a * b, a * c, b * c,
+                     a * d, b * d, c * d, d * d), axis=1)
+
+
+def _quadrics_of(points, faces, face_normals, edges, corner_edges):
+    quadrics = np.zeros((len(points), 10))
+    corners = points[faces]
+    center = (corners[:, 0] + corners[:, 1] + corners[:, 2]) * (
+        np.float32(1) / np.float32(3))
+    np.add.at(quadrics, faces.ravel(), np.repeat(
+        _planes(face_normals.astype(float), center), 3, axis=0))
+    # an open border holds its place with a plane across the face
+    uses = np.bincount(corner_edges.ravel(), minlength=len(edges))
+    face_of = np.empty(len(edges), dtype=int)
+    face_of[corner_edges.ravel()] = np.repeat(np.arange(len(faces)), 3)
+    border = np.flatnonzero(uses == 1)
+    a, b = points[edges[border, 0]], points[edges[border, 1]]
+    across = _cross(b - a, face_normals[face_of[border]]).astype(float)
+    length = np.sqrt(_dot(across, across))
+    good = length > _EPSILON
+    across = across[good] * (1 / length[good])[:, None]
+    border = border[good]
+    walls = _planes(across, (np.float32(0.5) * (a + b))[good])
+    np.add.at(quadrics, edges[border].ravel(),
+              np.repeat(walls * _BOUNDARY_WEIGHT, 2, axis=0))
+    return quadrics
+
+
+def _target(p, q, a, b):
+    """The best point for an edge with quadrics p and q, ends a and b."""
+    a2, b2, c2, ab, ac, bc, ad, bd, cd, _ = map(float.__add__, p, q)
+    xx = b2 * c2 - bc * bc
+    det = a2 * xx - ab * (ab * c2 - ac * bc) + ac * (ab * bc - ac * b2)
+    if abs(det) > 1e-8:
+        inv = 1.0 / det
+        xx *= inv
+        xy = (bc * ac - ab * c2) * inv
+        xz = (ab * bc - b2 * ac) * inv
+        yy = (a2 * c2 - ac * ac) * inv
+        yz = (ab * ac - a2 * bc) * inv
+        zz = (a2 * b2 - ab * ab) * inv
+        return (-(xx * ad + xy * bd + xz * cd),
+                -(xy * ad + yy * bd + yz * cd),
+                -(xz * ad + yz * bd + zz * cd))
+    return (0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2]))
+
+
+def _error(q, x, y, z):
+    a2, b2, c2, ab, ac, bc, ad, bd, cd, d2 = q
+    return (a2 * (x * x) + ab * 2 * (x * y) + ac * 2 * (x * z) + ad * 2 * x
+            + b2 * (y * y) + bc * 2 * (y * z) + bd * 2 * y
+            + c2 * (z * z) + cd * 2 * z + d2)
+
+
+def _dot32(a, b):
+    return _f32(_f32(_f32(a[0] * b[0]) + _f32(a[1] * b[1]))
+                + _f32(a[2] * b[2]))
+
+
+def _minus32(a, b):
+    return _f32(a[0] - b[0]), _f32(a[1] - b[1]), _f32(a[2] - b[2])
+
+
+class _Heap:
+    """Edges by cost. Python's heapq would order equal costs differently."""
+
+    def __init__(self, size):
+        self.tree = []
+        self.place = [-1] * size
+        self.cost = [0.0] * size
+
+    def _up(self, i):
+        tree, place, cost = self.tree, self.place, self.cost
+        edge = tree[i]
+        value = cost[edge]
+        while i:
+            parent = (i - 1) >> 1
+            other = tree[parent]
+            if cost[other] < value:
+                break
+            tree[i] = other
+            place[other] = i
+            i = parent
+        tree[i] = edge
+        place[edge] = i
+
+    def _down(self, i):
+        tree, place, cost = self.tree, self.place, self.cost
+        size = len(tree)
+        edge = tree[i]
+        value = cost[edge]
+        while True:
+            child = 2 * i + 1
+            if child >= size:
+                break
+            other = tree[child]
+            least = cost[other]
+            if child + 1 < size and cost[tree[child + 1]] < min(least, value):
+                child += 1
+                other = tree[child]
+            elif not least < value:
+                break
+            tree[i] = other
+            place[other] = i
+            i = child
+        tree[i] = edge
+        place[edge] = i
+
+    def set(self, edge, value):
+        if self.place[edge] < 0:
+            self.cost[edge] = value
+            self.tree.append(edge)
+            self._up(len(self.tree) - 1)
+        elif value != self.cost[edge]:
+            move = self._up if value < self.cost[edge] else self._down
+            self.cost[edge] = value
+            move(self.place[edge])
+
+    def pop(self):
+        tree = self.tree
+        top, last = tree[0], tree.pop()
+        self.place[top] = -1
+        if tree:
+            tree[0] = last
+            self._down(0)
+        return top
+
+    def remove(self, edge):
+        tree, place = self.tree, self.place
+        i = place[edge]
+        if i < 0:
             return
-        lo, hi = (a, b) if a < b else (b, a)
-        eid = self.edge_ids.get((lo, hi))
-        if eid is None:
-            eid = self._edge_counter
-            self._edge_counter += 1
-            self.edge_ids[(lo, hi)] = eid
-        heapq.heappush(self.heap, (cost, eid, lo, hi))
+        while i:  # to the top, whatever it costs
+            parent = (i - 1) >> 1
+            tree[i] = tree[parent]
+            place[tree[i]] = i
+            i = parent
+        tree[0] = edge
+        self.pop()
 
-    def _neighbors(self, v):
-        neighbors = set()
-        for fi in self.vadj[v]:
-            for w in self.faces[fi]:
-                if w != v:
-                    neighbors.add(w)
-        return neighbors
 
-    def _collapse_valid(self, keep, remove, target_pos):
-        """True if collapsing remove -> keep onto target_pos keeps every
-        face in the star (incident to either endpoint) unflipped and
-        non-degenerate."""
-        star_faces = set(self.vadj[keep]) | set(self.vadj[remove])
-        for fi in star_faces:
-            f = self.faces[fi]
-            if keep in f and remove in f:
-                continue
-            orig = [self.verts[v] for v in f]
-            n_old = _face_normal(orig[0], orig[1], orig[2])
-            points = [
-                target_pos if (v == keep or v == remove) else self.verts[v]
-                for v in f
-            ]
-            n_new = _face_normal(points[0], points[1], points[2])
-            dot = (n_old[0] * n_new[0] + n_old[1] * n_new[1]
-                   + n_old[2] * n_new[2])
-            if dot <= 0.0:
-                return False
-            old_len2 = (n_old[0] * n_old[0] + n_old[1] * n_old[1]
-                        + n_old[2] * n_old[2])
-            new_len2 = (n_new[0] * n_new[0] + n_new[1] * n_new[1]
-                        + n_new[2] * n_new[2])
-            if new_len2 < old_len2 * 1e-10:
-                return False
-        return True
+class _Mesh:
+    """Corner c belongs to face c // 3. rings holds the edges around every
+    vertex and sides the corners whose edge is this one; both in the order
+    of Blender's linked lists."""
 
-    def _collapse_keeps_connectivity(self, keep, remove):
-        """True if collapsing `remove` into `keep` leaves the star's internal
-        connectivity unchanged.
+    def __init__(self, points, faces):
+        edges, corner_edges = _edges_of(faces)
+        corners = points[faces]
+        normals = _unit(_cross(corners[:, 0] - corners[:, 1],
+                               corners[:, 1] - corners[:, 2]), inverse=True)
+        self.quadrics = _quadrics_of(points, faces, normals, edges,
+                                     corner_edges).tolist()
+        self.normals = _vertex_normals(points, faces).tolist()
+        self.points = points.tolist()
+        self.ends = edges.tolist()
+        self.corner_vertex = faces.ravel().tolist()
+        self.corner_edge = corner_edges.ravel().tolist()
+        self.rings = [[] for _ in self.points]
+        for edge, (a, b) in enumerate(self.ends):
+            self.rings[a].append(edge)
+            self.rings[b].append(edge)
+        self.sides = [[] for _ in self.ends]
+        for corner, edge in enumerate(self.corner_edge):
+            self._add_side(edge, corner)
+        self.alive = [True] * len(faces)
+        self.count = len(faces)
+        self.heap = _Heap(len(self.ends))
+        for edge in range(len(self.ends)):
+            self.weigh(edge)
 
-        The star (all faces incident to either endpoint) is the only region
-        whose topology can change. We compare the component partition of its
-        surviving vertices computed from the star before versus from the same
-        faces after the collapse's rewrite; any difference means the collapse
-        would tear the mesh apart and is rejected.
-        """
-        star_faces = set(self.vadj[keep]) | set(self.vadj[remove])
-        shared = self.vadj[keep] & self.vadj[remove]
-        if len(shared) != 2:
-            return False
-        star_verts = set()
-        for fi in star_faces:
-            star_verts.update(self.faces[fi])
-        star_verts.discard(remove)
+    def _add_side(self, edge, corner):
+        sides = self.sides[edge]
+        self.sides[edge] = [corner] + sides[1:] + sides[:1]
+        self.corner_edge[corner] = edge
 
-        def partition(new_star_faces):
-            parent = {v: v for v in star_verts}
+    def weigh(self, edge):
+        if not 0 < len(self.sides[edge]) < 3:
+            self.heap.remove(edge)
+            return
+        a, b = self.ends[edge]
+        p, q = self.quadrics[a], self.quadrics[b]
+        at = _target(p, q, self.points[a], self.points[b])
+        cost = abs(_f32(_error(p, *at) + _error(q, *at)))
+        if cost < _FLAT:  # flat: the shortest edges first
+            apart = _minus32(self.points[a], self.points[b])
+            cost = _f32(_f32(
+                abs(_dot32(self.normals[a], self.normals[b]))
+                / min(-_dot32(apart, apart), -_EPSILON)) - cost)
+        self.heap.set(edge, cost)
 
-            def find(x):
-                while parent[x] != x:
-                    parent[x] = parent[parent[x]]
-                    x = parent[x]
-                return x
+    def _fan(self, vertex):
+        """The corners at a vertex, from the one where Blender starts."""
+        fan = [corner for edge in self.rings[vertex]
+               for corner in self.sides[edge]
+               if self.corner_vertex[corner] == vertex]
+        if fan:
+            first = next(self.sides[edge][0] for edge in self.rings[vertex]
+                         if self.sides[edge])
+            if self.corner_vertex[first] != vertex:
+                first = first // 3 * 3 + (first + 1) % 3
+            start = fan.index(first)
+            fan = fan[start:] + fan[:start]
+        return fan
 
-            def union(a, b):
-                ra = find(a)
-                rb = find(b)
-                if ra != rb:
-                    parent[ra] = rb
+    def _pinches(self, edge):
+        """Would the collapse glue parts of the mesh together?"""
+        a, b = self.ends[edge]
+        around = set()
+        for end in (a, b):
+            for other in self.rings[end]:
+                if not 0 < len(self.sides[other]) < 3:
+                    return True
+        for other in self.rings[a]:
+            around.update(self.ends[other])
+        for corner in self.sides[edge]:
+            first = corner // 3 * 3
+            around.difference_update(self.corner_vertex[first:first + 3])
+        return any(end in around for other in self.rings[b]
+                   for end in self.ends[other])
 
-            for f in new_star_faces:
-                for a, b in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):
-                    if a in star_verts and b in star_verts:
-                        union(a, b)
-            groups = {}
-            for v in star_verts:
-                groups.setdefault(find(v), []).append(v)
-            return frozenset(
-                frozenset(verts) for verts in groups.values())
-
-        before = partition([self.faces[fi] for fi in star_faces])
-        after_star = []
-        for fi in star_faces:
-            if fi in shared:
-                continue
-            f = self.faces[fi]
-            if remove in f:
-                after_star.append([keep if v == remove else v for v in f])
-            else:
-                after_star.append(f)
-        after = partition(after_star)
-        return before == after
-
-    def _collapse(self, keep, remove, target_pos):
-        self.verts[keep] = target_pos
-        shared = self.vadj[keep] & self.vadj[remove]
-        for fi in list(self.vadj[remove]):
-            if fi in shared:
-                continue
-            f = self.faces[fi]
-            f[:] = [keep if v == remove else v for v in f]
-            self.vadj[keep].add(fi)
-        for fi in shared:
-            for vi in self.faces[fi]:
-                if vi != keep and vi != remove:
-                    self.vadj[vi].discard(fi)
-            self.faces[fi] = None
-            self.alive[fi] = False
-            self.active -= 1
-        self.vadj[keep].difference_update(shared)
-        self.vadj[remove] = set()
-        self.vdead[remove] = True
-        qa = self.vq[keep]
-        qb = self.vq[remove]
-        for k in range(10):
-            qa[k] += qb[k]
-
-    def run(self, target):
-        cap = max(200000, len(self.faces) * 4)
-        steps = 0
-        while self.active > target and self.heap and steps < cap:
-            _cost, _eid, lo, hi = heapq.heappop(self.heap)
-            if self.vdead[lo] or self.vdead[hi]:
-                continue
-            if self._edge_cost(lo, hi) is None:
-                continue
-            _c, first_keep, px, py, pz = self._pair_optimum(lo, hi)
-            target_pos = (px, py, pz)
-            first_remove = hi if first_keep == lo else lo
-            candidate = [(first_keep, first_remove)]
-            if not self._collapse_valid(first_keep, first_remove, target_pos):
-                candidate = [(first_remove, first_keep)]
-                if not self._collapse_valid(first_remove, first_keep,
-                                            target_pos):
+    def _flips(self, edge, at):
+        """Would a face turn over or vanish?"""
+        points, corner_vertex = self.points, self.corner_vertex
+        tx, ty, tz = at
+        for end in self.ends[edge]:
+            hx, hy, hz = points[end]
+            for other in self.rings[end]:
+                if other == edge:
                     continue
-            keep, remove = candidate[0]
-            if not self._collapse_keeps_connectivity(keep, remove):
-                continue
-            self._collapse(keep, remove, target_pos)
-            steps += 1
-            for w in self._neighbors(keep):
-                self._push(keep, w)
+                for corner in self.sides[other]:
+                    if corner_vertex[corner] != end:
+                        continue
+                    first = corner // 3 * 3
+                    before = first + (corner + 2) % 3
+                    if self.corner_edge[before] == edge:
+                        continue
+                    px, py, pz = points[corner_vertex[before]]
+                    x, y, z = points[corner_vertex[first + (corner + 1) % 3]]
+                    x, y, z = px - x, py - y, pz - z
+                    ax, ay, az = px - hx, py - hy, pz - hz
+                    bx, by, bz = px - tx, py - ty, pz - tz
+                    ax, ay, az = (y * az - z * ay, z * ax - x * az,
+                                  x * ay - y * ax)
+                    bx, by, bz = (y * bz - z * by, z * bx - x * bz,
+                                  x * by - y * bx)
+                    if ax * bx + ay * by + az * bz <= 0.01 * (
+                            ax * ax + ay * ay + az * az
+                            + bx * bx + by * by + bz * bz):
+                        return True
+        return False
 
-    def result(self):
-        alive_faces = []
-        for fi, f in enumerate(self.faces):
-            if self.alive[fi]:
-                alive_faces.append((fi, f))
-        used = set()
-        for _fi, f in alive_faces:
-            used.update(f)
-        vmap = {}
-        new_verts = []
-        for old in sorted(used):
-            vmap[old] = len(new_verts)
-            new_verts.append(self.verts[old])
-        new_faces = [[vmap[v] for v in f] for _fi, f in alive_faces]
-        new_colors = [self.colors[fi] for fi, _f in alive_faces]
-        return {"vertices": new_verts, "faces": new_faces,
-                "face_colors": new_colors}
+    def _share(self, at, a, b):
+        """How far along the edge the new point is."""
+        if all(abs(p - q) <= _EPSILON for p, q in zip(a, b)):
+            return 0.5
+        along = _minus32(b, a)
+        length = _dot32(along, along)
+        return _f32(_dot32(along, _minus32(at, a)) / length) \
+            if length > 0 else 0.0
+
+    def collapse(self, edge):
+        """Join the ends of an edge, or put the edge off."""
+        heap, ends, rings, sides = self.heap, self.ends, self.rings, self.sides
+        corner_edge, corner_vertex = self.corner_edge, self.corner_vertex
+        keep, gone = ends[edge]
+        if self._pinches(edge):
+            return heap.set(edge, _INVALID)
+        at = tuple(map(_f32, _target(
+            self.quadrics[keep], self.quadrics[gone],
+            self.points[keep], self.points[gone])))
+        if self._flips(edge, at):
+            return heap.set(edge, _INVALID)
+        merged = []  # (edge that goes, edge that takes its place)
+        for corner in sides[edge]:
+            first = corner // 3 * 3
+            pair = (corner_edge[first + (corner + 2) % 3],
+                    corner_edge[first + (corner + 1) % 3])
+            merged.append(pair if gone in ends[pair[0]] else pair[::-1])
+        if len(merged) == 2 and set(merged[0]) & set(merged[1]):
+            return heap.set(edge, _INVALID)
+
+        share = self._share(at, self.points[keep], self.points[gone])
+        for corner in sides[edge]:
+            face = corner // 3
+            self.alive[face] = False
+            self.count -= 1
+            for c in range(face * 3, face * 3 + 3):
+                if corner_edge[c] != edge:
+                    sides[corner_edge[c]].remove(c)
+        sides[edge] = []
+        rings[keep].remove(edge)
+        rings[gone].remove(edge)
+        for other in rings[gone]:
+            for corner in sides[other]:
+                if corner_vertex[corner] == gone:
+                    corner_vertex[corner] = keep
+                else:
+                    corner = corner // 3 * 3 + (corner + 1) % 3
+                    if corner_vertex[corner] == gone:
+                        corner_vertex[corner] = keep
+            pair = ends[other]
+            pair[pair.index(gone)] = keep
+        rings[keep] += rings[gone]
+        rings[gone] = None
+        for old, new in merged:
+            while sides[old]:
+                self._add_side(new, sides[old].pop(0))
+            for end in ends[old]:
+                rings[end].remove(old)
+            heap.remove(old)
+
+        self.points[keep] = at
+        self.quadrics[keep] = list(map(
+            float.__add__, self.quadrics[keep], self.quadrics[gone]))
+        rest = _f32(1.0 - share)
+        normal = [_f32(_f32(rest * p) + _f32(share * q)) for p, q
+                  in zip(self.normals[keep], self.normals[gone])]
+        square = _dot32(normal, normal)
+        scale = _f32(1.0 / _f32(square ** 0.5)) if square > 1e-35 else 0.0
+        self.normals[keep] = [_f32(x * scale) for x in normal]
+
+        for other in rings[keep]:
+            self.weigh(other)
+        for corner in self._fan(keep):  # what was put off may work now
+            outer = corner_edge[corner // 3 * 3 + (corner + 1) % 3]
+            if heap.place[outer] < 0 or heap.cost[outer] == _INVALID:
+                self.weigh(outer)
 
 
-def simplify_mesh(vertices, faces, face_colors, ratio=0.2, min_faces=100):
-    """QEM edge-collapse simplification.
+def simplify_mesh(vertices, faces, face_colors, ratio=0.2):
+    """Decimate triangles to `ratio` of their number.
 
-    Returns {"vertices": [...], "faces": [...], "face_colors": [...]} in the
-    same shape as MeshBuffer.to_mesh_data(). Small or already-cheap meshes are
-    returned unchanged.
+    Returns {"vertices", "faces", "face_colors"} like
+    MeshBuffer.to_mesh_data(). Like the modifier it can stop earlier, when no
+    edge is left that could go without breaking the shape.
     """
-    vertex_list = list(vertices)
-    face_list = list(faces)
-    color_list = list(face_colors)
-    n = len(face_list)
-    if n <= min_faces or ratio >= 1.0:
-        return {"vertices": vertex_list, "faces": face_list,
-                "face_colors": color_list}
-    target = max(min_faces, int(n * ratio))
-    if target >= n:
-        return {"vertices": vertex_list, "faces": face_list,
-                "face_colors": color_list}
-    decimator = _Decimator(vertex_list, face_list, color_list)
-    decimator.run(target)
-    return decimator.result()
+    faces = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
+    if ratio >= 1 or len(faces) <= 3:
+        return {"vertices": list(vertices), "faces": faces.tolist(),
+                "face_colors": list(face_colors)}
+    target = int(np.float32(len(faces)) * np.float32(ratio))
+    mesh = _Mesh(np.asarray(vertices, dtype=np.float32).reshape(-1, 3), faces)
+    heap = mesh.heap
+    while (mesh.count > target and heap.tree
+           and heap.cost[heap.tree[0]] != _INVALID):
+        mesh.collapse(heap.pop())
+    number = {}
+    points = []
+    for vertex, point in enumerate(mesh.points):
+        if mesh.rings[vertex] is not None:
+            number[vertex] = len(points)
+            points.append(tuple(point))
+    kept = [face for face, alive in enumerate(mesh.alive) if alive]
+    return {"vertices": points,
+            "faces": [[number[v] for v in mesh.corner_vertex[f * 3:f * 3 + 3]]
+                      for f in kept],
+            "face_colors": [face_colors[f] for f in kept]}
